@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - `in` and `notIn` on a field that declares `values` use a multiselect of those values instead of a textarea, so a list is picked rather than typed as ids. The editor runs with `listsAsArrays`: the picked values are stored as an array, whatever the processor, and a value holding a comma (a title, for instance) stays whole where a comma-separated string would split it. Fields without `values` keep the textarea and the comma-separated list. `between` and `notBetween` are stored as an array of their two values as well. A list saved before as a comma-separated string on a field with `values` reopens in the multiselect and is stored as an array at the next save. An application that reads the stored value has to accept an array for these operators.
+- A stored `in` or `notIn` value the field's `values` no longer lists (a hidden row, a label missing in the admin's locale) is offered as an extra option labelled with the raw value, so the multiselect keeps it and the next save does not drop it.
 
 ## [1.1.1] - 2026-09-24
 

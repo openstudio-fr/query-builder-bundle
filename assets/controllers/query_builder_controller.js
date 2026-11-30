@@ -19,6 +19,7 @@ import {
 import { formatQuery, QueryBuilder } from "react-querybuilder";
 import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
+import { withUnlistedListValues } from "./unlisted_list_values.js";
 import("react-querybuilder/dist/query-builder.css");
 
 // The operators offered when the 'operators' form option is not set, before the type filters.
@@ -308,7 +309,7 @@ export default class extends Controller {
 
     #mount(fields, query) {
         const queryBuilder = React.createElement(QueryBuilder, {
-            fields,
+            fields: withUnlistedListValues(fields, query),
             onQueryChange: (changedQuery) => this.#onQueryChange(changedQuery),
             defaultQuery: query,
             combinators: this.#getCombinators(),

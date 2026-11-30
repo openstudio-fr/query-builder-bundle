@@ -28,3 +28,6 @@ jobs:
 
             - name: PHP-CS-Fixer
               run: vendor/bin/php-cs-fixer fix --dry-run --diff
+
+            - name: JS tests
+              run: node --test assets/tests/*.test.mjs
