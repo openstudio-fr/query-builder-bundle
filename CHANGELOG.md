@@ -4,6 +4,12 @@ All notable changes to this bundle are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-15
+
+### Changed
+
+- React Query Builder is pinned to 8.29.2 (`react-querybuilder`, `@react-querybuilder/core`, `@react-querybuilder/bootstrap` and `@react-querybuilder/dnd`, previously 8.23.1) and React to 19.3.1 (previously 19.2.8). The peer dependencies ask for `^8.29.2`.
+
 ## [1.2.0] - 2026-12-15
 
 ### Changed
@@ -53,6 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `JsonLogicOperations`, registering into a PHP JsonLogic evaluator the seven operations the trees use beyond standard JsonLogic: `startsWith`, `endsWith`, `regex`, `notRegex`, `<=ndays`, `>=ndays` and `notNull`.
 - Requirements: PHP 8.3 or later, Symfony 7.4, AssetMapper, Stimulus and Twig, and Bootstrap CSS on the pages that render the widget. Continuous integration runs PHPStan, Psalm and PHP-CS-Fixer.
 
+[2.0.0]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v2.0.0
 [1.2.0]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v1.2.0
 [1.1.1]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v1.1.1
 [1.1.0]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v1.1.0
