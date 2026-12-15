@@ -1,0 +1,20 @@
+{
+    "private": true,
+    "description": "Development dependencies of the JavaScript integration tests. The package applications install is assets/package.json.",
+    "scripts": {
+        "test": "node --test assets/tests/*.test.mjs",
+        "test:integration": "node --test assets/tests/integration/*.test.mjs"
+    },
+    "devDependencies": {
+        "@hotwired/stimulus": "^3.2.2",
+        "@react-querybuilder/bootstrap": "8.29.2",
+        "@react-querybuilder/dnd": "8.29.2",
+        "jsdom": "29.1.1",
+        "react": "19.3.1",
+        "react-dnd": "16.0.1",
+        "react-dnd-html5-backend": "16.0.1",
+        "react-dnd-touch-backend": "16.0.1",
+        "react-dom": "19.3.1",
+        "react-querybuilder": "8.29.2"
+    }
+}

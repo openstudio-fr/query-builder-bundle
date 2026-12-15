@@ -20,6 +20,7 @@ What the editor stores changes for the rules a user has not completed and, under
 ### Added
 
 - An incomplete rule carries a note next to its remove button, "This rule is incomplete" ("Cette règle est incomplète" in French), so the user sees which rules will not be stored. The note goes as soon as the rule is completed.
+- Integration tests run the Stimulus controller under jsdom for the three processors (`npm ci`, then `npm run test:integration`), in a CI job of their own. The root `package.json` only serves them.
 
 ### Fixed
 

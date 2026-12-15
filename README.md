@@ -660,7 +660,16 @@ vendor/bin/phpstan analyse
 node --test assets/tests/*.test.mjs
 ```
 
-CI runs the same four checks on every push and pull request. The JavaScript tests need Node 22 and no dependency.
+CI runs these four checks on every push and pull request. The JavaScript tests above need Node 22 and no dependency.
+
+A second set of tests runs the Stimulus controller itself, under jsdom, and reads what it writes to the hidden input for each processor:
+
+```bash
+npm ci
+npm run test:integration
+```
+
+They use the libraries of the root `package.json`, which only exists for them: it holds the versions [assets/package.json](assets/package.json) pins for applications, and a test fails when the two differ. CI runs them in a job of their own.
 
 ## License
 

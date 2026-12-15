@@ -35,3 +35,19 @@ jobs:
 
             - name: JS tests
               run: node --test assets/tests/*.test.mjs
+
+    integration:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+                  cache: npm
+
+            - name: Install the libraries the controller runs on
+              run: npm ci
+
+            - name: JS integration tests
+              run: npm run test:integration
