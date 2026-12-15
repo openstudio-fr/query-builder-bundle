@@ -15,11 +15,22 @@ import {
     defaultRuleProcessorJsonLogic,
     defaultRuleProcessorParameterized,
     defaultTranslations,
+    joinWith,
+    ValueSelector,
 } from "react-querybuilder";
 import { formatQuery, QueryBuilder } from "react-querybuilder";
 import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
+import { toValuesArray, unlistedListValues } from "./unlisted_list_values.js";
 import("react-querybuilder/dist/query-builder.css");
+
+const listOperators = ['in', 'notIn'];
+
+// The placeholder row is what a single select shows until a value is picked. A multiselect has
+// no use for it: it would be one more row to pick, stored among the values of the list.
+const ListValueSelector = (props) => React.createElement(ValueSelector, props.multiple
+    ? { ...props, options: props.options.filter((option) => option.name !== defaultPlaceholderValueName) }
+    : props);
 
 // The operators offered when the 'operators' form option is not set, before the type filters.
 const defaultOperatorNames = [
@@ -44,6 +55,11 @@ export default class extends Controller {
 
     // Values declared per field, to reopen a stored equality as the 'valuesList' operator it was.
     #fieldsValues = {};
+
+    // The same values as the options of their editors. Kept out of the field object handed to
+    // the library: it reads fieldData.values before asking getValues, where the options follow
+    // the operator.
+    #fieldsValueOptions = {};
 
     // Operators declared per field, offered in place of the global list. Kept out of the field
     // object handed to the library: it reads fieldData.operators before asking getOperators, where
@@ -201,8 +217,12 @@ export default class extends Controller {
             return;
         }
         const fields = this.#readSettings();
-        const query = this.#pruneQuery(this.#query, this.#offeredOperators(fields));
+        // A field that gained or lost its values changed the editor of its lists, and the shape
+        // they are held in with it.
+        const query = this.#alignListValues(this.#pruneQuery(this.#query, this.#offeredOperators(fields)));
         this.#root.unmount();
+        // Before the mount: the options of a list are read from the query the editor holds.
+        this.#query = query;
         this.#mount(fields, query);
         // The pruned tree goes through the active processor like any edit, so the hidden input
         // never carries a rule the server would refuse, for naming a field absent from 'fields'
@@ -238,6 +258,7 @@ export default class extends Controller {
         this.#fieldsDate = [];
         this.#fieldsNumber = [];
         this.#fieldsValues = {};
+        this.#fieldsValueOptions = {};
         this.#fieldsOperators = {};
         const fields = [];
         for (const fieldConfig of this.fieldsValue) {
@@ -313,15 +334,17 @@ export default class extends Controller {
             defaultQuery: query,
             combinators: this.#getCombinators(),
             getOperators: this.#getOperators(),
+            getValues: this.#getValues(),
             getValueEditorType: this.#getValueEditorType(),
             getInputType: this.#getInputType(),
             translations: this.#getTranslations(),
             autoSelectField: false,
             autoSelectValue: false,
-            listsAsArrays: false,
+            listsAsArrays: true,
             enableDragAndDrop: true,
             enableMountQueryChange: false,
             controlClassnames: { queryBuilder: 'queryBuilder-branches' },
+            controlElements: { valueSelector: ListValueSelector },
         });
         this.#root = createRoot(this.queryBuilderTarget);
         this.#root.render(
@@ -452,7 +475,65 @@ export default class extends Controller {
         const values = fieldConfig.values.map((value) => ({ name: value.value ?? value.name, label: value.label ?? value.name }));
         // Memorize what a 'valuesList' rule on this field can hold, to reopen it as such.
         this.#fieldsValues[fieldConfig.name] = values.map((value) => value.name);
-        return { values };
+        this.#fieldsValueOptions[fieldConfig.name] = values;
+        return {};
+    }
+    #hasListValues(fieldName) {
+        return (this.#fieldsValues[fieldName] ?? []).length > 0;
+    }
+
+    // The options of a value editor. An 'in' or 'notIn' list also gets the values its field's
+    // rules hold beyond the declared ones, read from the query as the editor holds it: a stored
+    // value the field no longer lists, or the text a rule held before its operator became a list.
+    // The other editors of the field ('List of values') only offer what the field declares.
+    #getValues() {
+        return (fieldName, operator) => {
+            const options = this.#fieldsValueOptions[fieldName] ?? [];
+            if (!options.length || !listOperators.includes(operator)) {
+                return options;
+            }
+            const unlisted = unlistedListValues(fieldName, this.#fieldsValues[fieldName], this.#query)
+                .filter((option) => option.name !== defaultPlaceholderValueName);
+            return [...options, ...unlisted];
+        };
+    }
+
+    // The value an 'in' or 'notIn' rule hands its editor: the array of the multiselect on a field
+    // with values, one value per line for the textarea of a field without.
+    #toListEditorValue(rule) {
+        if (this.#hasListValues(rule.field)) {
+            return toValuesArray(rule.value);
+        }
+        return Array.isArray(rule.value) ? rule.value.join('\n') : rule.value;
+    }
+
+    // The list an 'in' or 'notIn' rule stores, the same in every processor. On a field with
+    // values it is the array of the multiselect, whatever the rule held when its operator was
+    // picked (the text of an '=' rule, the placeholder of a 'List of values' select left
+    // unpicked). On a field without, it is the text of the textarea, its newlines folded into the
+    // commas the library splits its lists on.
+    #toStoredListValue(fieldName, value) {
+        if (this.#hasListValues(fieldName)) {
+            return toValuesArray(value).filter((item) => item !== defaultPlaceholderValueName);
+        }
+        return 'string' === typeof value ? value.replaceAll(/\n/g, ',') : value;
+    }
+
+    // Lists put back in the shape of their editor after the 'fields' value changed under a query
+    // the user is editing. Nothing else is touched: a text being typed stays as typed.
+    #alignListValues(group) {
+        return {
+            ...group,
+            rules: group.rules.map((rule) => {
+                if (rule && Array.isArray(rule.rules)) {
+                    return this.#alignListValues(rule);
+                }
+                if (rule && 'object' === typeof rule && listOperators.includes(rule.operator)) {
+                    return { ...rule, value: this.#toListEditorValue(rule) };
+                }
+                return rule;
+            }),
+        };
     }
     #setFieldOperators(fieldConfig) {
         // The form refuses an empty list; this only covers a controller fed by hand.
@@ -479,7 +560,7 @@ export default class extends Controller {
             // A field with its own list gets it as written: exhaustive, in that order, and free of
             // the type filters below — the developer named these operators for this very field.
             if (this.#fieldsOperators[fieldName]) {
-                return this.#makeFieldOperators(this.#fieldsOperators[fieldName], fieldData);
+                return this.#makeFieldOperators(this.#fieldsOperators[fieldName], fieldName);
             }
             let operators = defaultOperators.filter(
                 (op) => this.#operators.includes(op.name)
@@ -521,7 +602,7 @@ export default class extends Controller {
                 }
             }
             // Add the ‘valuesList’ operator if the field contains a list of values.
-            if (fieldName && fieldData.values?.length && this.#isOperatorActive('valuesList')) {
+            if (fieldName && this.#hasListValues(fieldName) && this.#isOperatorActive('valuesList')) {
                 operators.push({ name: 'valuesList', label: this.#makeOperatorLabel('valuesList'), value: 'valuesList' });
             }
             // A customized operators list also drives the display order, custom operators included.
@@ -536,10 +617,10 @@ export default class extends Controller {
     // The library's own operators keep their definition, the custom ones are built as the global
     // list builds them. 'valuesList' still needs the field's values: a select with nothing to pick
     // is not an operator the user can complete.
-    #makeFieldOperators(names, fieldData) {
+    #makeFieldOperators(names, fieldName) {
         const operators = [];
         for (const name of names) {
-            if (name === 'valuesList' && !fieldData.values?.length) {
+            if (name === 'valuesList' && !this.#hasListValues(fieldName)) {
                 continue;
             }
             const defaultOperator = defaultOperators.find((op) => op.name === name);
@@ -565,6 +646,9 @@ export default class extends Controller {
         return `${label}   ( ${name} )`;
     }
 
+    // 'in' and 'notIn' pick several of the field's values when it declares some, in a
+    // multiselect stored as an array (listsAsArrays): a value holding a comma survives, where a
+    // comma-joined string would split it. Without values they keep the textarea, one per line.
     #getValueEditorType() {
         return (field, operator) => {
             switch (operator) {
@@ -572,7 +656,7 @@ export default class extends Controller {
                     return 'select';
                 case 'in':
                 case 'notIn':
-                    return 'textarea';
+                    return this.#hasListValues(field) ? 'multiselect' : 'textarea';
                 default:
                     return 'text';
             }
@@ -621,12 +705,10 @@ export default class extends Controller {
                     value: this.#normalizeDateValue(rule),
                 };
             }
-            // Replace newlines with commas for the 'in' and 'notIn' operators: both get a
-            // textarea with one value per line, and the library splits its lists on commas.
-            if (['in', 'notIn'].includes(rule.operator) && typeof rule.value === 'string') {
+            if (listOperators.includes(rule.operator)) {
                 rule = {
                     ...rule,
-                    value: rule.value.replaceAll(/\n/g, ','),
+                    value: this.#toStoredListValue(rule.field, rule.value),
                 };
             }
             // On a number field, 'is empty' also covers 0 (documented in the README).
@@ -718,12 +800,10 @@ export default class extends Controller {
                     operator: rule.operator.replace('ndays', '')
                 };
             }
-            // Replace newlines with commas for the 'in' and 'notIn' operators: both get a
-            // textarea with one value per line, and the library splits its lists on commas.
-            if (['in', 'notIn'].includes(rule.operator) && typeof rule.value === 'string') {
+            if (listOperators.includes(rule.operator)) {
                 rule = {
                     ...rule,
-                    value: rule.value.replaceAll(/\n/g, ','),
+                    value: this.#toStoredListValue(rule.field, rule.value),
                 };
             }
             // Handle 'contains' and 'doesNotContain' operators with a like %value%
@@ -798,10 +878,14 @@ export default class extends Controller {
         } else if (this.#fieldsDate.includes(rule.field)) {
             value = this.#normalizeDateValue(rule);
         }
-        // Newlines to commas for the 'in' and 'notIn' textareas: the stored list is
-        // comma-separated, as the library splits it, whatever the processor.
-        if (['in', 'notIn'].includes(rule.operator) && 'string' === typeof value) {
-            value = value.replaceAll(/\n/g, ',');
+        if (listOperators.includes(rule.operator)) {
+            value = this.#toStoredListValue(rule.field, value);
+        }
+        // The editor runs with listsAsArrays for the multiselect lists, which also hands the two
+        // inputs of 'between' and 'notBetween' back as an array. They are stored as the
+        // comma-separated pair they have always been, joined as the library joins it.
+        if (['between', 'notBetween'].includes(rule.operator) && Array.isArray(value)) {
+            value = joinWith(value, ',');
         }
         return { field: rule.field, operator: rule.operator, value };
     }
@@ -829,9 +913,16 @@ export default class extends Controller {
             if (isNullValueNumber(val[1])) {
                 return null;
             }
-            return convertCommaToNewline(val[1]);
+            return convertCommaToNewline(val[1], getFieldInOperation(val));
         }
-        const convertCommaToNewline = (value) => Array.isArray(value) ? value.join('\n') : value;
+        // A field with values reopens its list in a multiselect: the array is kept whole, joining
+        // it would split a value holding a comma on the way back.
+        const convertCommaToNewline = (value, field) => {
+            if (!Array.isArray(value) || this.#hasListValues(field)) {
+                return value;
+            }
+            return value.join('\n');
+        };
 
         // The 'parameterized' processor wraps the tree next to the SQL; every other stored value IS
         // the tree. Detected on the key, not on its truthiness: a tree stored as false or null (an
@@ -858,7 +949,7 @@ export default class extends Controller {
                 notIn: (val) => ({
                     field: val[0].var,
                     operator: 'notIn',
-                    value: convertCommaToNewline(val[1]),
+                    value: convertCommaToNewline(val[1], val[0].var),
                 }),
                 notNull: (val) => ({
                     field: val[0].var,
@@ -934,7 +1025,11 @@ export default class extends Controller {
     // that very value among its own, the select is the right editor. An 'in' or 'notIn' list is
     // stored with the textarea's newlines folded into commas, so they are folded back (the
     // JsonLogic parse handler of 'in' already joins its list with newlines, which this leaves
-    // untouched; the native tree and the JsonLogic 'notIn' hold the comma-separated string).
+    // untouched; the native tree and the JsonLogic 'notIn' hold the comma-separated string). On a
+    // field with values the list goes to a multiselect instead, as an array, whatever its stored
+    // shape: the comma-separated string of a list saved before the multiselect is split. The
+    // other way round, an array stored for a field that no longer declares values (none in the
+    // admin's locale, for instance) goes to the textarea, one value per line.
     #restoreReopenedRules(query) {
         if (!query || !Array.isArray(query.rules)) {
             return query;
@@ -947,7 +1042,11 @@ export default class extends Controller {
                 if (rule && Array.isArray(rule.rules)) {
                     return this.#restoreReopenedRules(rule);
                 }
-                if (rule && ['in', 'notIn'].includes(rule.operator) && 'string' === typeof rule.value) {
+                if (rule && listOperators.includes(rule.operator)
+                    && (this.#hasListValues(rule.field) || Array.isArray(rule.value))) {
+                    return { ...rule, value: this.#toListEditorValue(rule) };
+                }
+                if (rule && listOperators.includes(rule.operator) && 'string' === typeof rule.value) {
                     return { ...rule, value: rule.value.replaceAll(',', '\n') };
                 }
                 if (rule && '=' === rule.operator

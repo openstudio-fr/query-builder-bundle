@@ -28,3 +28,10 @@ jobs:
 
             - name: PHP-CS-Fixer
               run: vendor/bin/php-cs-fixer fix --dry-run --diff
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: '22'
+
+            - name: JS tests
+              run: node --test assets/tests/*.test.mjs
