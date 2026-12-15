@@ -20,6 +20,7 @@ import {
 import { formatQuery, QueryBuilder } from "react-querybuilder";
 import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
+import { likeEscapeCharacter, likeOperators, toLikePattern } from "./like_pattern.js";
 import { listOperators, toValuesArray, unlistedListValues } from "./list_values.js";
 import { toStoredQuery } from "./stored_query.js";
 import("react-querybuilder/dist/query-builder.css");
@@ -775,12 +776,16 @@ export default class extends Controller {
                     operator: rule.operator.replace('ndays', '')
                 };
             }
-            // Handle 'contains' and 'doesNotContain' operators with a like %value%
-            if (['contains', 'doesNotContain'].includes(rule.operator)) {
-                const sqlOperator = rule.operator === 'contains' ? 'like' : 'not like';
+            // The four operators that become a LIKE. The typed text is matched literally: its
+            // '%' and '_' are escaped in the parameter, and the ESCAPE clause names the character
+            // they are escaped with (see like_pattern.js). Written here for all four, so one
+            // form covers them; the library's own escaping emits a backslash literal that MySQL
+            // and MariaDB do not read the way the other servers do.
+            if (likeOperators.includes(rule.operator)) {
+                const sqlOperator = rule.operator === 'doesNotContain' ? 'not like' : 'like';
                 return {
-                    sql: '( '+rule.field+' '+sqlOperator+' ? )',
-                    params: [`%${rule.value}%`]
+                    sql: '( '+rule.field+' '+sqlOperator+" ? escape '"+likeEscapeCharacter+"' )",
+                    params: [toLikePattern(rule.operator, rule.value)]
                 };
             }
 

@@ -241,6 +241,7 @@ Each operator label in the UI also shows its technical name in parentheses. Beha
 
 - `in` and `notIn` use a multiselect of the field's `values` when it declares some, so a value holding a comma stays whole. Without `values` they use a textarea, one value per line or separated by commas. Either way the list is stored as an array, whatever the processor. A comma-separated list saved before 2.0 reopens in its editor and is stored as an array at the next save.
 - `between` and `notBetween` take their two bounds in two inputs. Two numbers typed the wrong way round are stored in ascending order, so `5` and `1` read 1 to 5 in the three processors.
+- `contains`, `doesNotContain`, `beginsWith` and `endsWith` look for the text as typed. In parameterized SQL they become `like ? escape '!'` (`not like` for `doesNotContain`), and a `%`, a `_` or a `!` of the text is prefixed with `!` in the bound parameter: `50%` finds the values holding "50%", not every value holding "50". The clause reads the same on MySQL, MariaDB, PostgreSQL and SQLite. The JsonLogic tree and the native tree hold the text as typed.
 - `<=ndays` and `>=ndays` compare the age of a date field in days from today. In parameterized SQL they become `datediff(curdate(), field)` comparisons; the native tree keeps the operator name and the number of days.
 - On a `Number` field, `null` ("is empty") matches both `NULL` and `0`, in the `jsonLogic` and `parameterized` processors: the tree holds an inclusion in `[null, 0]`, and the SQL fragment is `field is null or field = 0`. `notNull` ("is not empty") is its exact complement — `field is not null and field <> 0` — so a `0` never satisfies both. The native tree carries the operator as picked (`null`, `notNull`) and leaves that choice to the application.
 - On a field with `values`, the extra "List of values" operator outputs a plain equality. Reopening the query gives the rule that operator back, and its select, as long as the stored value is still one of the field's declared values — otherwise it comes back as a plain `=`. A select left on "------" is an unfinished rule and is not stored.
@@ -497,7 +498,7 @@ For the same query, the submitted value looks like this:
 {
     "conditionTree": {"and": [{"==": [{"var": "status"}, "active"]}, {"in": ["@example.com", {"var": "email"}]}]},
     "parameterizedSql": {
-        "sql": "(( status = ? ) and ( email like ? ))",
+        "sql": "(( status = ? ) and ( email like ? escape '!' ))",
         "params": ["active", "%@example.com%"]
     }
 }
@@ -636,6 +637,7 @@ $validator->assertValid($segment->getConditions());
 | An `ndays` rule without a number, an empty value on a `Date` or `Number` field    | Reopens as the unfinished rule it was, and is left out at the next save         |
 | A `contains`, `beginsWith`, `endsWith` or `regex` rule, or its negation, with an empty text | Reopens as the unfinished rule it was, and is left out at the next save |
 | `parameterized`: a SQL holding `(1 = 1)` for an empty list or an empty group      | Rebuilt without it at the next save                                             |
+| `parameterized`: `like ?` with the typed text between its `%`                     | Rebuilt as `like ? escape '!'` at the next save, the `%`, `_` and `!` of the text prefixed with `!` |
 | `native`: an `in`/`notIn` list as `"a,b"`, the bounds of `between` as `"1,5"`     | Reopens as before, stored as `["a", "b"]` and `["1", "5"]` at the next save      |
 | `native`: the value a rule held before its operator became `null` or `notNull`    | Stored as `null` at the next save                                               |
 
@@ -643,7 +645,8 @@ What to do:
 
 1. If your application reads the native tree, accept an array for `in`, `notIn`, `between` and `notBetween`, and keep reading the comma-separated strings for as long as trees saved before 2.0 remain.
 2. If a query must not lose a condition unnoticed, look for the stored values of the first four rows before upgrading. An `in` with an empty list matched nothing; once the query is saved again the rule is gone, and under `and` the query matches more.
-3. Update the JavaScript dependencies to the versions of [assets/package.json](assets/package.json): React Query Builder 8.29.2 and React 19.3.1.
+3. If your application writes its own `LIKE` from the JsonLogic tree or the native tree, escape `%` and `_` in the parameters it binds: both trees hold the text as typed, and `50%` means the three characters.
+4. Update the JavaScript dependencies to the versions of [assets/package.json](assets/package.json): React Query Builder 8.29.2 and React 19.3.1.
 
 ## Development
 
