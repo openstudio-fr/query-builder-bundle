@@ -158,3 +158,22 @@ export function toStoredQuery(group, { dateFields = [], numberFields = [] } = {}
     }
     return { ...group, rules };
 }
+
+// The rules of a query toStoredQuery leaves out, by id, as the validation map the editor marks
+// them from: the same test decides what is shown as incomplete and what is not stored. Groups
+// are not listed, an empty one holds nothing to lose.
+export function toValidationMap(group, { dateFields = [], numberFields = [] } = {}, validationMap = {}) {
+    for (const rule of group?.rules ?? []) {
+        if (!rule || 'object' !== typeof rule) {
+            continue;
+        }
+        if (Array.isArray(rule.rules)) {
+            toValidationMap(rule, { dateFields, numberFields }, validationMap);
+            continue;
+        }
+        if (undefined !== rule.id && !isCompleteRule(rule, { dateFields, numberFields })) {
+            validationMap[rule.id] = false;
+        }
+    }
+    return validationMap;
+}

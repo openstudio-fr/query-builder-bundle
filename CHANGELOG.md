@@ -17,6 +17,10 @@ What the editor stores changes for the rules a user has not completed and, under
 - Under the `native` processor, a `null` or `notNull` rule stores `null` as its value. It kept whatever the rule held before its operator changed.
 - React Query Builder is pinned to 8.29.2 (`react-querybuilder`, `@react-querybuilder/core`, `@react-querybuilder/bootstrap` and `@react-querybuilder/dnd`, previously 8.23.1) and React to 19.3.1 (previously 19.2.8). The peer dependencies ask for `^8.29.2`.
 
+### Added
+
+- An incomplete rule carries a note next to its remove button, "This rule is incomplete" ("Cette règle est incomplète" in French), so the user sees which rules will not be stored. The note goes as soon as the rule is completed.
+
 ### Fixed
 
 - Under the `parameterized` processor, a group left without rules inside a query wrote `(1 = 1)` into the SQL while the tree left the group out: `a = 1 OR (an empty group)` gave `( a = ? ) or (1 = 1)`, every row, next to a tree that says `a = 1`. Empty groups are left out before any output is formatted, and the neutral `(1 = 1)` no longer appears in what the editor stores.

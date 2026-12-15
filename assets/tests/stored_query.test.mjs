@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toBounds, toStoredQuery } from '../controllers/stored_query.js';
+import { toBounds, toStoredQuery, toValidationMap } from '../controllers/stored_query.js';
 
 const fields = { dateFields: ['created_at'], numberFields: ['total'] };
 const group = (rules, combinator = 'and', extra = {}) => ({ combinator, rules, ...extra });
@@ -198,4 +198,35 @@ test('bounds are read from an array or from the comma-separated pair stored befo
     assert.deepEqual(toBounds('1,'), ['1', '']);
     assert.deepEqual(toBounds(''), []);
     assert.deepEqual(toBounds(null), []);
+});
+
+test('the validation map lists the rules that are not stored, by id, at any depth', () => {
+    const withId = (id, field, operator, value) => ({ id, ...rule(field, operator, value) });
+    const query = group([
+        withId('complete', 'email', '=', 'a@example.com'),
+        withId('emptyList', 'status', 'in', []),
+        withId('unpicked', '~', '~', ''),
+        { id: 'emptyGroup', ...group([]) },
+        { id: 'nested', ...group([withId('emptyPattern', 'email', 'contains', ''), withId('zero', 'total', '=', 0)], 'or') },
+        'and',
+    ]);
+
+    assert.deepEqual(toValidationMap(query, fields), { emptyList: false, unpicked: false, emptyPattern: false });
+});
+
+test('the validation map and the stored query judge a rule the same way', () => {
+    const rules = [
+        rule('email', '=', ''), rule('email', 'contains', ''), rule('total', '=', ''), rule('total', '=', 0),
+        rule('created_at', '>', '2026-01'), rule('total', 'between', ['5', '~']), rule('status', 'valuesList', '~'),
+        rule('created_at', '<=ndays', '7'), rule('email', 'null', ''), rule('total', 'in', ['1', 'abc']),
+    ].map((item, index) => ({ id: `r${index}`, ...item }));
+    const storedIds = toStoredQuery(group(rules), fields).rules.map((item) => item.id);
+    const markedIds = Object.keys(toValidationMap(group(rules), fields));
+
+    assert.deepEqual([...storedIds, ...markedIds].sort(), rules.map((item) => item.id).sort());
+    assert.equal(storedIds.filter((id) => markedIds.includes(id)).length, 0);
+});
+
+test('a rule without an id cannot be marked', () => {
+    assert.deepEqual(toValidationMap(group([rule('status', 'in', [])]), fields), {});
 });

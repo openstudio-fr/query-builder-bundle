@@ -7,6 +7,7 @@ import * as ReactDnD from 'react-dnd';
 import * as ReactDndHtml5Backend from 'react-dnd-html5-backend';
 import * as ReactDndTouchBackend from 'react-dnd-touch-backend';
 import {
+    ActionElement,
     defaultCombinators,
     defaultOperators,
     defaultPlaceholderFieldName,
@@ -15,6 +16,7 @@ import {
     defaultRuleProcessorJsonLogic,
     defaultRuleProcessorParameterized,
     defaultTranslations,
+    isRuleOrGroupValid,
     ValueSelector,
 } from "react-querybuilder";
 import { formatQuery, QueryBuilder } from "react-querybuilder";
@@ -22,7 +24,7 @@ import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
 import { likeEscapeCharacter, likeOperators, toLikePattern } from "./like_pattern.js";
 import { listOperators, toValuesArray, unlistedListValues } from "./list_values.js";
-import { toStoredQuery } from "./stored_query.js";
+import { toStoredQuery, toValidationMap } from "./stored_query.js";
 import("react-querybuilder/dist/query-builder.css");
 
 // The placeholder row is what a single select shows until a value is picked. A multiselect has
@@ -30,6 +32,19 @@ import("react-querybuilder/dist/query-builder.css");
 const ListValueSelector = (props) => React.createElement(ValueSelector, props.multiple
     ? { ...props, options: props.options.filter((option) => option.name !== defaultPlaceholderValueName) }
     : props);
+
+// The button that removes a rule, preceded by a note when the rule is not complete: it stays in
+// the editor and is left out of what is stored (toValidationMap lists those rules). The note is
+// plain text in the secondary colour, on one line: a rule being typed is not an error, and a
+// note that wraps makes its row taller than the others.
+const makeRemoveRuleAction = (incompleteLabel) => (props) => (isRuleOrGroupValid(props.ruleOrGroup, props.validation)
+    ? React.createElement(ActionElement, props)
+    : React.createElement(
+        React.Fragment,
+        null,
+        React.createElement('span', { className: 'rule-incomplete text-body-secondary small text-nowrap' }, incompleteLabel),
+        React.createElement(ActionElement, props),
+    ));
 
 // The operators offered when the 'operators' form option is not set, before the type filters.
 const defaultOperatorNames = [
@@ -343,7 +358,15 @@ export default class extends Controller {
             enableDragAndDrop: true,
             enableMountQueryChange: false,
             controlClassnames: { queryBuilder: 'queryBuilder-branches' },
-            controlElements: { valueSelector: ListValueSelector },
+            controlElements: {
+                valueSelector: ListValueSelector,
+                removeRuleAction: makeRemoveRuleAction(this.#getLabelTranslation('validationError')),
+            },
+            // The rules that are not stored, marked as such: the test toStoredQuery applies.
+            validator: (editedQuery) => toValidationMap(editedQuery, {
+                dateFields: this.#fieldsDate,
+                numberFields: this.#fieldsNumber,
+            }),
         });
         this.#root = createRoot(this.queryBuilderTarget);
         this.#root.render(

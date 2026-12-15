@@ -362,6 +362,8 @@ They also agree on which rules are stored. A rule the user has not completed sta
 
 An empty text is stored as typed under `=` and `!=`, because "is equal to" an empty string is a condition. Under the operators that look for a piece of text it is not one: "contains nothing" would match every row with a value in SQL, and nothing with the operations this bundle ships. A text made of spaces is a text.
 
+The editor shows which rules these are. An incomplete rule carries the note "This rule is incomplete" ("Cette règle est incomplète" in French) next to its remove button, until it is completed.
+
 > ⚠️​ **Warning**: both parts are built in the browser and reach the server as untrusted input. Anyone can submit arbitrary SQL in `parameterizedSql`: never execute it as-is, treat it as a preview or debugging aid. `conditionTree` travels through the same hidden input; the type checks it against your `fields` and `operators`, but turning it into a query safely is still on you — see [Security](#security).
 
 ### Language
