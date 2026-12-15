@@ -15,16 +15,14 @@ import {
     defaultRuleProcessorJsonLogic,
     defaultRuleProcessorParameterized,
     defaultTranslations,
-    joinWith,
     ValueSelector,
 } from "react-querybuilder";
 import { formatQuery, QueryBuilder } from "react-querybuilder";
 import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
-import { toValuesArray, unlistedListValues } from "./list_values.js";
+import { listOperators, toValuesArray, unlistedListValues } from "./list_values.js";
+import { toStoredQuery } from "./stored_query.js";
 import("react-querybuilder/dist/query-builder.css");
-
-const listOperators = ['in', 'notIn'];
 
 // The placeholder row is what a single select shows until a value is picked. A multiselect has
 // no use for it: it would be one more row to pick, stored among the values of the list.
@@ -356,19 +354,33 @@ export default class extends Controller {
     }
 
     #onQueryChange(query) {
+        // The editor keeps the query whole: a rule the user has not completed yet stays on screen.
         this.#query = query;
-        // Handle the native input value: the tree as the editor holds it, nothing to format.
-        // An emptied editor stores the same empty object as the two other processors, so the
-        // server reads "no condition" from one and the same sentinel.
+        // What is stored is that query without its incomplete rules and the groups they leave
+        // empty, and the three processors format this one result: a rule is in the tree, in the
+        // SQL and in the native tree, or in none of them.
+        const storedQuery = toStoredQuery(query, { dateFields: this.#fieldsDate, numberFields: this.#fieldsNumber });
+        // Nothing left to store is the same empty object under every processor, so the server
+        // reads "no condition" from one and the same sentinel. Under 'parameterized' that also
+        // keeps out the wrapper around an empty tree and its neutral "(1 = 1)", and the input
+        // keeps the value an empty page was rendered with, so nothing fires for a form the user
+        // has not changed.
+        if (!storedQuery.rules.length) {
+            this.#updateInputValue(JSON.stringify({}));
+            return;
+        }
+        // Handle the native input value: the stored query itself, nothing to format.
         if (this.processorValue === 'native') {
-            const nativeTree = this.#toNativeTree(query);
-            this.#updateInputValue(JSON.stringify(nativeTree.rules.length ? nativeTree : {}));
+            this.#updateInputValue(JSON.stringify(this.#toNativeTree(storedQuery)));
             return;
         }
         let ruleProcessor = this.#getRuleProcessor();
-        const queryFormatted = formatQuery(query, {
+        // preserveValueOrder: the bounds of a 'between' are ordered once, by toStoredQuery, for
+        // the three processors. Left to itself the library reorders them in this format only.
+        const queryFormatted = formatQuery(storedQuery, {
             format: "jsonlogic",
             ruleProcessor,
+            preserveValueOrder: true,
         });
 
         // Handle jsonLogic input value (only jsonLogic tree).
@@ -382,14 +394,13 @@ export default class extends Controller {
         // Handle parameterized SQL input value (keep jsonLogic tree and add SQL and params)
         if (this.processorValue === 'parameterized') {
             ruleProcessor = this.#getParameterizedRuleProcessor();
-            const parameterizedQueryFormatted = formatQuery(query, {
+            const parameterizedQueryFormatted = formatQuery(storedQuery, {
                 format: 'parameterized',
                 ruleProcessor,
+                preserveValueOrder: true,
             });
-            // An empty editor stores the same empty object as the two other processors, not a
-            // wrapper around an empty tree and the neutral "(1 = 1)": the server reads null from
-            // either, and the input keeps the value the page was rendered with, so nothing fires
-            // for a form the user has not changed.
+            // A tree the library formats to nothing is stored as no condition, never as a wrapper
+            // around it.
             if (false === queryFormatted) {
                 this.#updateInputValue(JSON.stringify({}));
                 return;
@@ -505,18 +516,6 @@ export default class extends Controller {
             return toValuesArray(rule.value);
         }
         return Array.isArray(rule.value) ? rule.value.join('\n') : rule.value;
-    }
-
-    // The list an 'in' or 'notIn' rule stores, the same in every processor. On a field with
-    // values it is the array of the multiselect, whatever the rule held when its operator was
-    // picked (the text of an '=' rule, the placeholder of a 'List of values' select left
-    // unpicked). On a field without, it is the text of the textarea, its newlines folded into the
-    // commas the library splits its lists on.
-    #toStoredListValue(fieldName, value) {
-        if (this.#hasListValues(fieldName)) {
-            return toValuesArray(value).filter((item) => item !== defaultPlaceholderValueName);
-        }
-        return 'string' === typeof value ? value.replaceAll(/\n/g, ',') : value;
     }
 
     // Lists put back in the shape of their editor after the 'fields' value changed under a query
@@ -672,6 +671,10 @@ export default class extends Controller {
         };
     }
 
+    // The two rule processors below, and #toNativeRule, format the rules toStoredQuery kept and
+    // check no value: a number of days that is not one, a date left half-typed, an empty list, an
+    // empty pattern or a pair missing a bound never reach them. A rule left out or a value
+    // reshaped here would be so for one processor only.
     #getRuleProcessor() {
         return (rule, opts) => {
             // Replace 'valuesList' operator with equality check
@@ -692,24 +695,7 @@ export default class extends Controller {
             // the field type would drop a stored rule as soon as its field leaves the 'fields'
             // option, silently, on the next save.
             if (['<=ndays', '>=ndays'].includes(rule.operator)) {
-                // Set empty string if the value is not a number (e.g. date string AAAA-MM-JJ)
-                const value = isNaN(rule.value) ? '' : rule.value;
-                return {[rule.operator]: [{ var: rule.field }, value]};
-            }
-            // Any other operator on a date field keeps its value checked, but goes through the
-            // library so the emitted operation is valid JsonLogic ('=' becomes '==', 'null'
-            // becomes an equality against null) and can be parsed back when the form reopens.
-            if (this.#fieldsDate.includes(rule.field)) {
-                rule = {
-                    ...rule,
-                    value: this.#normalizeDateValue(rule),
-                };
-            }
-            if (listOperators.includes(rule.operator)) {
-                rule = {
-                    ...rule,
-                    value: this.#toStoredListValue(rule.field, rule.value),
-                };
+                return {[rule.operator]: [{ var: rule.field }, rule.value]};
             }
             // On a number field, 'is empty' also covers 0 (documented in the README).
             if (rule.operator === 'null' && this.#fieldsNumber.includes(rule.field)) {
@@ -729,17 +715,6 @@ export default class extends Controller {
             return defaultRuleProcessorJsonLogic(rule, opts);
         };
     };
-
-    // Keeps an incomplete date out of the tree: the library would otherwise serialize whatever
-    // the editor held. 'between' carries both bounds in a single comma-separated value.
-    #normalizeDateValue(rule) {
-        const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
-        if (['between', 'notBetween'].includes(rule.operator)) {
-            const bounds = String(rule.value).split(',');
-            return bounds.length === 2 && bounds.every(isDate) ? rule.value : '';
-        }
-        return isDate(rule.value) ? rule.value : '';
-    }
 
     #getParameterizedRuleProcessor() {
         return (rule, opts) => {
@@ -800,12 +775,6 @@ export default class extends Controller {
                     operator: rule.operator.replace('ndays', '')
                 };
             }
-            if (listOperators.includes(rule.operator)) {
-                rule = {
-                    ...rule,
-                    value: this.#toStoredListValue(rule.field, rule.value),
-                };
-            }
             // Handle 'contains' and 'doesNotContain' operators with a like %value%
             if (['contains', 'doesNotContain'].includes(rule.operator)) {
                 const sqlOperator = rule.operator === 'contains' ? 'like' : 'not like';
@@ -817,9 +786,11 @@ export default class extends Controller {
 
             const base = defaultRuleProcessorParameterized(rule, opts);
 
-            // An empty sql is how the library signals a rule it cannot express, an 'in' with no
-            // value for instance. Wrapping it would emit a literal '(  )' and break the statement,
-            // so it is passed through for formatQuery to drop the rule.
+            // An empty sql is how the library signals a rule it cannot express. toStoredQuery
+            // leaves out the ones known to end that way (an 'in' with no value, a 'between'
+            // missing a bound); should another reach this point, wrapping it would emit a
+            // literal '(  )' and break the statement, so it is passed through for formatQuery to
+            // drop the rule.
             if (!base || !base.sql) {
                 return base;
             }
@@ -831,63 +802,27 @@ export default class extends Controller {
         };
     }
 
-    // The tree as the editor holds it, without the keys the library adds for its own bookkeeping
-    // (ids, paths), so what is stored is what react-querybuilder documents: a group is
-    // {combinator, not, rules}, a rule {field, operator, value}. Two things are left out, as
-    // formatQuery does for the two other processors: a rule without a field or an operator picked
-    // yet, which could not pass the server-side check and is not a reason to refuse the rules the
-    // user did complete, and a group left without rules, which means nothing and, compiled
-    // naively, is a clause that is always true — inside an 'or', every row.
+    // The stored query without the keys the library adds for its own bookkeeping (ids, paths),
+    // so what is stored is what react-querybuilder documents: a group is {combinator, not,
+    // rules}, a rule {field, operator, value}. toStoredQuery already left out the rules the user
+    // has not completed and the groups without rules, which mean nothing and, compiled naively,
+    // are a clause that is always true — inside an 'or', every row.
     #toNativeTree(group) {
-        const rules = [];
-        for (const rule of group.rules ?? []) {
-            // The string of an independent combinator, never emitted by this editor.
-            if (!rule || 'object' !== typeof rule) {
-                continue;
-            }
-            if (Array.isArray(rule.rules)) {
-                const nestedGroup = this.#toNativeTree(rule);
-                if (nestedGroup.rules.length) {
-                    rules.push(nestedGroup);
-                }
-                continue;
-            }
-            if (rule.field === defaultPlaceholderFieldName || rule.operator === defaultPlaceholderOperatorName) {
-                continue;
-            }
-            rules.push(this.#toNativeRule(rule));
-        }
         return {
             combinator: group.combinator,
             ...(group.not ? { not: true } : {}),
-            rules,
+            rules: group.rules.map((rule) => (Array.isArray(rule.rules) ? this.#toNativeTree(rule) : this.#toNativeRule(rule))),
         };
     }
-    // Same folds as the two other processors, so a stored rule reads the same whatever the
-    // processor, and #restoreReopenedRules undoes them the same way when the form reopens.
+    // The one fold the native tree shares with the two other processors: 'valuesList' is stored
+    // as the equality it stands for, and #restoreReopenedRules undoes it when the form reopens.
+    // Every value is stored as toStoredQuery hands it, lists and bounds as arrays.
     #toNativeRule(rule) {
-        // 'valuesList' is stored as the equality it stands for.
-        if (rule.operator === 'valuesList') {
-            return { field: rule.field, operator: '=', value: rule.value };
-        }
-        let value = rule.value;
-        // Same guards as the jsonLogic processor on a date field: a date left half-typed, or a
-        // date string still held by a rule switched to an 'ndays' operator, is stored empty.
-        if (['<=ndays', '>=ndays'].includes(rule.operator)) {
-            value = isNaN(value) ? '' : value;
-        } else if (this.#fieldsDate.includes(rule.field)) {
-            value = this.#normalizeDateValue(rule);
-        }
-        if (listOperators.includes(rule.operator)) {
-            value = this.#toStoredListValue(rule.field, value);
-        }
-        // The editor runs with listsAsArrays for the multiselect lists, which also hands the two
-        // inputs of 'between' and 'notBetween' back as an array. They are stored as the
-        // comma-separated pair they have always been, joined as the library joins it.
-        if (['between', 'notBetween'].includes(rule.operator) && Array.isArray(value)) {
-            value = joinWith(value, ',');
-        }
-        return { field: rule.field, operator: rule.operator, value };
+        return {
+            field: rule.field,
+            operator: 'valuesList' === rule.operator ? '=' : rule.operator,
+            value: rule.value,
+        };
     }
     #getDefaultQuery() {
         const isNullValueNumber = (value) => Array.isArray(value) && value.length === 2 && [null, 0].every(v => value.includes(v));
@@ -1022,14 +957,15 @@ export default class extends Controller {
     // Undoes what saving folded into the tree, rule by rule. 'valuesList' is stored as a plain
     // equality, so the library reopens it as '=' with a text input, losing the select the value
     // was picked in — the equality means the same thing either way, and when the field declares
-    // that very value among its own, the select is the right editor. An 'in' or 'notIn' list is
-    // stored with the textarea's newlines folded into commas, so they are folded back (the
-    // JsonLogic parse handler of 'in' already joins its list with newlines, which this leaves
-    // untouched; the native tree and the JsonLogic 'notIn' hold the comma-separated string). On a
-    // field with values the list goes to a multiselect instead, as an array, whatever its stored
-    // shape: the comma-separated string of a list saved before the multiselect is split. The
-    // other way round, an array stored for a field that no longer declares values (none in the
-    // admin's locale, for instance) goes to the textarea, one value per line.
+    // that very value among its own, the select is the right editor. Before 2.0 a select left on
+    // its placeholder was stored too, as an equality with the placeholder's name: it reopens as
+    // the unpicked select it was, which is no longer stored. An 'in' or 'notIn' list is stored as
+    // an array and handed to its editor in the shape it holds: the array itself for the
+    // multiselect of a field with values, one value per line for the textarea of a field without
+    // (none in the admin's locale, for instance). A list stored before 2.0 as a comma-separated
+    // string reopens the same way, split for the multiselect, its commas folded into newlines for
+    // the textarea. The bounds of 'between' need nothing: the library reads the array and the
+    // comma-separated pair alike.
     #restoreReopenedRules(query) {
         if (!query || !Array.isArray(query.rules)) {
             return query;
@@ -1051,12 +987,19 @@ export default class extends Controller {
                 }
                 if (rule && '=' === rule.operator
                     && this.#isOperatorActive('valuesList', rule.field)
-                    && (this.#fieldsValues[rule.field] ?? []).includes(rule.value)) {
+                    && this.#isValuesListValue(rule.field, rule.value)) {
                     return { ...rule, operator: 'valuesList' };
                 }
                 return rule;
             }),
         };
+    }
+
+    // What the 'List of values' select of a field can hold: one of its declared values, or the
+    // placeholder of a select nothing was picked in.
+    #isValuesListValue(fieldName, value) {
+        return (this.#fieldsValues[fieldName] ?? []).includes(value)
+            || (this.#hasListValues(fieldName) && value === defaultPlaceholderValueName);
     }
 
     #getTranslations() {

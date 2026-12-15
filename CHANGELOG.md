@@ -6,9 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [2.0.0] - 2026-12-15
 
+What the editor stores changes for the rules a user has not completed and, under the `native` processor, for lists and bounds. Stored values are not migrated on their own, see [Upgrading from 1.x](README.md#upgrading-from-1x).
+
 ### Changed
 
+- A rule the user has not completed is no longer stored, whatever the processor. It stays in the editor and is left out of the hidden input, with any group it leaves empty. A rule is incomplete when its operator cannot work with the value it holds: a "List of values" select left on "------", an `in` or `notIn` with no value (or, on a `Date` or `Number` field, with a value that is not a whole date or a decimal number), a `between` or `notBetween` without its two bounds (two whole dates on a `Date` field), a `<=ndays` or `>=ndays` without a number, a `contains`, `doesNotContain`, `beginsWith`, `endsWith`, `regex` or `notRegex` with an empty text, and any other operator with an empty value on a `Date` or `Number` field. `null` and `notNull` need no value, `0` and an unchecked box are values, and an empty text is still stored under `=` and `!=`, since "is equal to" an empty string is a condition. Until now these rules were stored and did not mean the same thing from one output to the next: an emptied `in` was `{"in": [..., []]}` in the tree, which matches nothing, and was missing from the SQL, which then matched every row, and a "List of values" set back to "------" was stored as an equality with `~`. A query with nothing complete in it gives `null`, like an empty editor.
+- Under the `native` processor, an `in` or `notIn` list is always an array, typed in a textarea or picked in a multiselect, and the bounds of `between` and `notBetween` are an array of two values. They were a comma-separated string, except for a multiselect list since 1.2.0. An application that reads the native tree has to accept the arrays, and the strings for as long as trees saved before 2.0 remain. The `jsonLogic` and `parameterized` outputs of a complete rule are the same as in 1.2.0.
+- Two numeric bounds typed the wrong way round are stored in ascending order under the three processors. The JsonLogic tree already read `between 5 and 1` as 1 to 5, while the SQL parameters and the native tree kept `5, 1`, which matches nothing.
+- Under the `native` processor, a `null` or `notNull` rule stores `null` as its value. It kept whatever the rule held before its operator changed.
 - React Query Builder is pinned to 8.29.2 (`react-querybuilder`, `@react-querybuilder/core`, `@react-querybuilder/bootstrap` and `@react-querybuilder/dnd`, previously 8.23.1) and React to 19.3.1 (previously 19.2.8). The peer dependencies ask for `^8.29.2`.
+
+### Fixed
+
+- Under the `parameterized` processor, a group left without rules inside a query wrote `(1 = 1)` into the SQL while the tree left the group out: `a = 1 OR (an empty group)` gave `( a = ? ) or (1 = 1)`, every row, next to a tree that says `a = 1`. Empty groups are left out before any output is formatted, and the neutral `(1 = 1)` no longer appears in what the editor stores.
+- A `<=ndays` or `>=ndays` rule still holding the date of its previous operator stored an empty value in the tree and that date in the SQL parameters. The rule is now incomplete and left out of both.
+- `beginsWith`, `endsWith`, `regex` and `notRegex` with an empty text matched nothing when the tree was evaluated and every row with a value in the SQL. Such a rule is now incomplete and left out of both.
+- An equality with `~` stored before 2.0 on a field with `values` reopens as the "List of values" select left on "------" that it was, and is left out at the next save.
 
 ## [1.2.0] - 2026-12-15
 

@@ -30,7 +30,7 @@ The package is not on Packagist, so tell Composer where to find it:
 Then require it:
 
 ```bash
-composer require openstudio/query-builder-bundle:^0.1
+composer require openstudio/query-builder-bundle:^2.0
 ```
 
 If you do not use Symfony Flex, register the bundle:
@@ -239,10 +239,11 @@ The enum is exhaustive: a `type` outside it throws an `InvalidOptionsException` 
 
 Each operator label in the UI also shows its technical name in parentheses. Behaviors that do not show in the table:
 
-- `in` and `notIn` use a multiselect of the field's `values` when it declares some, stored as an array of the picked values, so a value holding a comma stays whole. Without `values` they use a textarea with one value per line, stored comma-separated, whatever the processor. A comma-separated list saved before on a field with `values` reopens in the multiselect and is stored as an array at the next save.
+- `in` and `notIn` use a multiselect of the field's `values` when it declares some, so a value holding a comma stays whole. Without `values` they use a textarea, one value per line or separated by commas. Either way the list is stored as an array, whatever the processor. A comma-separated list saved before 2.0 reopens in its editor and is stored as an array at the next save.
+- `between` and `notBetween` take their two bounds in two inputs. Two numbers typed the wrong way round are stored in ascending order, so `5` and `1` read 1 to 5 in the three processors.
 - `<=ndays` and `>=ndays` compare the age of a date field in days from today. In parameterized SQL they become `datediff(curdate(), field)` comparisons; the native tree keeps the operator name and the number of days.
 - On a `Number` field, `null` ("is empty") matches both `NULL` and `0`, in the `jsonLogic` and `parameterized` processors: the tree holds an inclusion in `[null, 0]`, and the SQL fragment is `field is null or field = 0`. `notNull` ("is not empty") is its exact complement — `field is not null and field <> 0` — so a `0` never satisfies both. The native tree carries the operator as picked (`null`, `notNull`) and leaves that choice to the application.
-- On a field with `values`, the extra "List of values" operator outputs a plain equality. Reopening the query gives the rule that operator back, and its select, as long as the stored value is still one of the field's declared values — otherwise it comes back as a plain `=`.
+- On a field with `values`, the extra "List of values" operator outputs a plain equality. Reopening the query gives the rule that operator back, and its select, as long as the stored value is still one of the field's declared values — otherwise it comes back as a plain `=`. A select left on "------" is an unfinished rule and is not stored.
 - `regex` and `notRegex` are stored as a delimited pattern (`/typed/iu`, case-insensitive and Unicode), in the `jsonLogic` and `parameterized` processors, because the tree is evaluated as JsonLogic; the native tree is not, and holds the pattern as typed. A slash in the pattern is fine: it is escaped in the stored form, so `^\d+/\d+$` stays one compilable pattern instead of ending at its own slash. Reopening the query undoes all of it, so the editor shows the pattern as it was typed; a value that already reads as one well-formed `/pattern/flags` is taken as delimited by hand and kept as-is, in both directions.
 - The SQL fragments generated for `regex`, `notRegex` and the `ndays` operators use MySQL/MariaDB functions (`regexp`, `datediff`, `curdate`). The pattern is bound without its delimiters there, as `REGEXP` expects.
 
@@ -275,8 +276,8 @@ The full list:
 | `Operator::GreaterThan`            | `>`              | Is greater than                                                    |
 | `Operator::LessThanOrEqual`        | `<=`             | Is less than or equal to                                           |
 | `Operator::GreaterThanOrEqual`     | `>=`             | Is greater than or equal to                                        |
-| `Operator::Between`                | `between`        | Is between two values (comma-separated, in a single input)         |
-| `Operator::NotBetween`             | `notBetween`     | Is not between two values (comma-separated, in a single input)     |
+| `Operator::Between`                | `between`        | Is between two values, one input each                              |
+| `Operator::NotBetween`             | `notBetween`     | Is not between two values, one input each                          |
 | `Operator::Contains`               | `contains`       | Contains the substring                                             |
 | `Operator::DoesNotContain`         | `doesNotContain` | Does not contain the substring                                     |
 | `Operator::BeginsWith`             | `beginsWith`     | Begins with                                                        |
@@ -303,7 +304,7 @@ A status field defined with `values` thus offers exactly two operators, "List of
 'operators' => [Operator::ValuesList, Operator::Null],
 ```
 
-The option also unlocks operators that belong to no default set: `Operator::NotEqual` (`!=`), `Operator::NotIn` (`notIn`), `Operator::NotNull` (`notNull`), `Operator::Between` and `Operator::NotBetween` (both expect two values separated by a comma, in a single input).
+The option also unlocks operators that belong to no default set: `Operator::NotEqual` (`!=`), `Operator::NotIn` (`notIn`), `Operator::NotNull` (`notNull`), `Operator::Between` and `Operator::NotBetween` (both take two values, one input each).
 
 An empty list, a duplicated operator, an unknown string or an entry that is neither an `Operator` nor a string throws an `InvalidOptionsException` when the form is built.
 
@@ -344,6 +345,21 @@ $builder->add('conditions', QueryBuilderType::class, [
 The backing strings (`jsonLogic`, `parameterized`, `native`) are accepted as well and normalized to the enum.
 
 The three processors agree on what an empty editor means: the field data is `null`, never a tree-shaped value to test for. In `parameterized` mode that also drops the SQL an empty query formats to, which is the neutral `(1 = 1)` — a statement matching every row, and the last thing a segment the user just emptied should carry. In `native` mode a group with no rule left in it is empty as well.
+
+They also agree on which rules are stored. A rule the user has not completed stays in the editor and is left out of the three outputs, with any group it leaves empty, so the tree, the SQL and the native tree always carry the same rules. A rule is incomplete when its operator cannot work with the value it holds:
+
+| Rule                                                                        | Incomplete when                                                                                      |
+|-----------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------|
+| "List of values"                                                            | the select is left on "------"                                                                       |
+| `in`, `notIn`                                                               | the list is empty, or holds a value that is not a whole date on a `Date` field, a decimal number on a `Number` field |
+| `between`, `notBetween`                                                     | a bound is missing, or is not a whole date on a `Date` field                                         |
+| `<=ndays`, `>=ndays`                                                        | the value is not a number                                                                            |
+| `contains`, `doesNotContain`, `beginsWith`, `endsWith`, `regex`, `notRegex` | the text is empty                                                                                    |
+| any other operator on a `Date` or `Number` field                            | the value is empty, or is not a whole date on a `Date` field                                         |
+
+`null` and `notNull` need no value, and `0` and an unchecked box are values. A query with nothing complete in it gives `null`, like an empty editor.
+
+An empty text is stored as typed under `=` and `!=`, because "is equal to" an empty string is a condition. Under the operators that look for a piece of text it is not one: "contains nothing" would match every row with a value in SQL, and nothing with the operations this bundle ships. A text made of spaces is a text.
 
 > ⚠️​ **Warning**: both parts are built in the browser and reach the server as untrusted input. Anyone can submit arbitrary SQL in `parameterizedSql`: never execute it as-is, treat it as a preview or debugging aid. `conditionTree` travels through the same hidden input; the type checks it against your `fields` and `operators`, but turning it into a query safely is still on you — see [Security](#security).
 
@@ -510,9 +526,9 @@ For the same query, the stored value is:
 }
 ```
 
-A nested group is a rule holding `rules` of its own, with its `combinator` and, when the group is negated, `"not": true`. The ids and paths the editor keeps for itself are not stored. Three things differ from what the editor displays, and are undone when the query reopens: a "List of values" rule is stored as `=`, an `in`/`notIn` list typed in a textarea is comma-separated (picked in a multiselect, it is an array), and a rule left without a field or an operator is left out, as is a group left without rules.
+A nested group is a rule holding `rules` of its own, with its `combinator` and, when the group is negated, `"not": true`. The ids and paths the editor keeps for itself are not stored. Two things differ from what the editor displays: a "List of values" rule is stored as `=`, which is undone when the query reopens, and a rule the user has not completed is left out, as is a group left without rules (see [Processor](#processor)).
 
-The operator names are those of the `Operator` enum, and the values are what the inputs hold: strings, `true`/`false` for a `Boolean` field, an array for an `in`/`notIn` list picked in a multiselect, a comma-separated pair for `between`. Nothing is rewritten for evaluation — `regex` holds the pattern as typed, `null` on a `Number` field is the operator alone — so the section below does not apply: the tree is not JsonLogic.
+The operator names are those of the `Operator` enum, and the values are what the inputs hold: strings, `true`/`false` for a `Boolean` field, an array of values for an `in`/`notIn` list, an array of two bounds for `between`/`notBetween`. A `null` or `notNull` rule stores `null` as its value, whatever the rule held before its operator changed. Nothing is rewritten for evaluation — `regex` holds the pattern as typed, `null` on a `Number` field is the operator alone — so the section below does not apply: the tree is not JsonLogic.
 
 ### Evaluating a saved tree
 
@@ -546,7 +562,7 @@ $belongsToSegment = JsonLogic::apply($segment->getConditions(), $customer);
 Values reach these callables from your own data, so they are narrowed rather than trusted: a mistyped or unfinished rule evaluates to `false` instead of raising a `TypeError` mid-evaluation.
 Two consequences to know:
 
-- An empty prefix, suffix or pattern matches nothing. `str_starts_with('anything', '')` is `true` in PHP, so an unfinished "begins with" rule would otherwise select every record.
+- An empty prefix, suffix or pattern matches nothing. `str_starts_with('anything', '')` is `true` in PHP, so an unfinished "begins with" rule would otherwise select every record. Since 2.0 the editor does not store such a rule; a tree saved earlier, or written by hand, can still hold one.
 - A pattern that does not compile is a false match, not a warning: the compilation notice is swallowed rather than sent to your logs.
 
 > ⚠️​ **Warning**: the `regex` pattern is typed by the user, so it is untrusted input on two counts. An invalid pattern makes `preg_match()` emit a warning and return `false`, and a catastrophic one can hang the request through backtracking. Validate the pattern, or bound it — `pcre.backtrack_limit` and `pcre.jit` in PHP, a timeout in your runtime — before evaluating trees from untrusted authors.
@@ -609,6 +625,26 @@ $validator->assertValid($segment->getConditions());
 
 `ConditionTreeValidator::assertValid()` accepts the three payload shapes (a JsonLogic tree, the `{conditionTree, parameterizedSql}` object of the `parameterized` processor, or the group of the `native` processor) and throws `ConditionTreeValidationException`. The constructor takes the declared field names, the operators of the option (every case when it is `null`) and, as an optional third argument, the per-field lists as a map of field name to operators: `['total_orders' => [Operator::Equal, Operator::In, Operator::NotIn]]`.
 
+## Upgrading from 1.x
+
+2.0 changes what the editor stores. Nothing is migrated on its own: a stored value keeps its form, and its meaning, until the query is saved again from the editor.
+
+| Stored before 2.0                                                                 | In 2.0                                                                          |
+|-----------------------------------------------------------------------------------|---------------------------------------------------------------------------------|
+| An `in`/`notIn` rule with an empty list                                           | Reopens as the unfinished rule it was, and is left out at the next save         |
+| A "List of values" rule left on "------", stored as an equality with `~`          | Reopens on "------", and is left out at the next save                           |
+| An `ndays` rule without a number, an empty value on a `Date` or `Number` field    | Reopens as the unfinished rule it was, and is left out at the next save         |
+| A `contains`, `beginsWith`, `endsWith` or `regex` rule, or its negation, with an empty text | Reopens as the unfinished rule it was, and is left out at the next save |
+| `parameterized`: a SQL holding `(1 = 1)` for an empty list or an empty group      | Rebuilt without it at the next save                                             |
+| `native`: an `in`/`notIn` list as `"a,b"`, the bounds of `between` as `"1,5"`     | Reopens as before, stored as `["a", "b"]` and `["1", "5"]` at the next save      |
+| `native`: the value a rule held before its operator became `null` or `notNull`    | Stored as `null` at the next save                                               |
+
+What to do:
+
+1. If your application reads the native tree, accept an array for `in`, `notIn`, `between` and `notBetween`, and keep reading the comma-separated strings for as long as trees saved before 2.0 remain.
+2. If a query must not lose a condition unnoticed, look for the stored values of the first four rows before upgrading. An `in` with an empty list matched nothing; once the query is saved again the rule is gone, and under `and` the query matches more.
+3. Update the JavaScript dependencies to the versions of [assets/package.json](assets/package.json): React Query Builder 8.29.2 and React 19.3.1.
+
 ## Development
 
 ```bash
@@ -616,9 +652,10 @@ composer install
 vendor/bin/php-cs-fixer fix --dry-run --diff
 vendor/bin/psalm
 vendor/bin/phpstan analyse
+node --test assets/tests/*.test.mjs
 ```
 
-CI runs the same three checks on every push and pull request.
+CI runs the same four checks on every push and pull request. The JavaScript tests need Node 22 and no dependency.
 
 ## License
 
