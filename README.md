@@ -512,7 +512,7 @@ For the same query, the stored value is:
 
 A nested group is a rule holding `rules` of its own, with its `combinator` and, when the group is negated, `"not": true`. The ids and paths the editor keeps for itself are not stored. Three things differ from what the editor displays, and are undone when the query reopens: a "List of values" rule is stored as `=`, an `in`/`notIn` list typed in a textarea is comma-separated (picked in a multiselect, it is an array), and a rule left without a field or an operator is left out, as is a group left without rules.
 
-The operator names are those of the `Operator` enum, and the values are what the inputs hold: strings, `true`/`false` for a `Boolean` field, an array for an `in`/`notIn` list picked in a multiselect, a pair of values for `between`. Nothing is rewritten for evaluation — `regex` holds the pattern as typed, `null` on a `Number` field is the operator alone — so the section below does not apply: the tree is not JsonLogic.
+The operator names are those of the `Operator` enum, and the values are what the inputs hold: strings, `true`/`false` for a `Boolean` field, an array for an `in`/`notIn` list picked in a multiselect, a comma-separated pair for `between`. Nothing is rewritten for evaluation — `regex` holds the pattern as typed, `null` on a `Number` field is the operator alone — so the section below does not apply: the tree is not JsonLogic.
 
 ### Evaluating a saved tree
 

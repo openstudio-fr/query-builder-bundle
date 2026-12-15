@@ -1,37 +1,41 @@
 const listOperators = ['in', 'notIn'];
 
+// The list of an 'in' or 'notIn' rule read as the array a multiselect holds, whatever shape it
+// came in: an array is kept as is, the comma-separated string of a list saved before the
+// multiselect is split, and so is the text a rule held under another operator.
+export function toValuesArray(value) {
+    if (Array.isArray(value)) {
+        return value.map(String);
+    }
+    if (null === value || undefined === value) {
+        return [];
+    }
+    return String(value).split(/[\n,]/).map((item) => item.trim()).filter((item) => '' !== item);
+}
+
 // A multiselect only keeps what its options hold: an 'in' or 'notIn' list holding a value its
 // field no longer lists (a hidden row, a label missing in the admin's locale) would reopen
 // without it, and the first change to the selection would save the list without it. Each such
-// value is offered as an extra option on its field, labelled with the raw value, so the rule
-// reopens and saves as it was stored.
-export function withUnlistedListValues(fields, query) {
-    const unlisted = new Map();
+// value of the field's rules is returned as an extra option, labelled with the raw value, so the
+// rule reopens and saves as it was stored.
+export function unlistedListValues(fieldName, listedValues, query) {
+    const listed = new Set(listedValues.map(String));
+    const unlisted = new Set();
     const collect = (group) => {
         for (const rule of group?.rules ?? []) {
             if (rule && Array.isArray(rule.rules)) {
                 collect(rule);
                 continue;
             }
-            if (!rule || !listOperators.includes(rule.operator) || !Array.isArray(rule.value)) {
+            if (!rule || rule.field !== fieldName || !listOperators.includes(rule.operator)) {
                 continue;
             }
-            const values = unlisted.get(rule.field) ?? new Set();
-            rule.value.forEach((value) => values.add(String(value)));
-            unlisted.set(rule.field, values);
+            toValuesArray(rule.value)
+                .filter((value) => !listed.has(value))
+                .forEach((value) => unlisted.add(value));
         }
     };
     collect(query);
 
-    return fields.map((field) => {
-        if (!field.values?.length || !unlisted.has(field.name)) {
-            return field;
-        }
-        const listed = new Set(field.values.map((value) => String(value.name)));
-        const extra = [...unlisted.get(field.name)]
-            .filter((value) => !listed.has(value))
-            .map((value) => ({ name: value, label: value }));
-
-        return extra.length ? { ...field, values: [...field.values, ...extra] } : field;
-    });
+    return [...unlisted].map((value) => ({ name: value, label: value }));
 }
