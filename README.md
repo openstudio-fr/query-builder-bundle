@@ -671,6 +671,8 @@ npm run test:integration
 
 They use the libraries of the root `package.json`, which only exists for them: it holds the versions [assets/package.json](assets/package.json) pins for applications, and a test fails when the two differ. CI runs them in a job of their own.
 
+None of this is in the archive Composer installs: `vendor/openstudio/query-builder-bundle` holds the code, `assets/controllers/`, `assets/package.json`, this README, the changelog and the license. The tests, the root `package.json` and the tooling settings are in the repository only, so clone it to run them (or install with `--prefer-source`).
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

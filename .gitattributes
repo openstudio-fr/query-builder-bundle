@@ -1,0 +1,19 @@
+# Left out of the archive Composer installs (dist). What an application needs is src/, config/,
+# templates/, assets/controllers/ and assets/package.json, with the README, the changelog and
+# the license.
+
+# The JavaScript tests, and the manifest and lockfile that only serve them.
+/assets/tests export-ignore
+/package.json export-ignore
+/package-lock.json export-ignore
+
+# Development tooling: CI, static analysis, coding standard, git settings.
+/.github export-ignore
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/.php-cs-fixer.dist.php export-ignore
+/phpstan.neon export-ignore
+/psalm.xml export-ignore
+
+# Notes for contributors.
+/docs export-ignore
