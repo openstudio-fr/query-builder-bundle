@@ -21,7 +21,7 @@ import {
 import { formatQuery, QueryBuilder } from "react-querybuilder";
 import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
-import { toValuesArray, unlistedListValues } from "./unlisted_list_values.js";
+import { toValuesArray, unlistedListValues } from "./list_values.js";
 import("react-querybuilder/dist/query-builder.css");
 
 const listOperators = ['in', 'notIn'];
