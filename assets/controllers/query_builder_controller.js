@@ -2,7 +2,7 @@ import { Controller } from "@hotwired/stimulus";
 
 import * as React from "react";
 import { createRoot } from "react-dom/client";
-import { QueryBuilderDnD } from '@react-querybuilder/dnd';
+import { createReactDnDAdapter, QueryBuilderDnD } from '@react-querybuilder/dnd';
 import * as ReactDnD from 'react-dnd';
 import * as ReactDndHtml5Backend from 'react-dnd-html5-backend';
 import * as ReactDndTouchBackend from 'react-dnd-touch-backend';
@@ -32,6 +32,10 @@ import("react-querybuilder/dist/query-builder.css");
 const ListValueSelector = (props) => React.createElement(ValueSelector, props.multiple
     ? { ...props, options: props.options.filter((option) => option.name !== defaultPlaceholderValueName) }
     : props);
+
+// One adapter for every editor of the page: the react-dnd exports, with both backends, in the
+// shape the drag-and-drop package documents.
+const dragAndDropAdapter = createReactDnDAdapter({ ...ReactDnD, ...ReactDndHtml5Backend, ...ReactDndTouchBackend });
 
 // The button that removes a rule, preceded by a note when the rule is not complete: it stays in
 // the editor and is left out of what is stored (toValidationMap lists those rules). The note is
@@ -370,10 +374,11 @@ export default class extends Controller {
         });
         this.#root = createRoot(this.queryBuilderTarget);
         this.#root.render(
-            React.createElement(QueryBuilderDnD, {
-                dnd: { ...ReactDnD, ...ReactDndHtml5Backend, ...ReactDndTouchBackend },
-                children: [React.createElement(QueryBuilderBootstrap, {}, queryBuilder)],
-            }),
+            React.createElement(
+                QueryBuilderDnD,
+                { dnd: dragAndDropAdapter },
+                React.createElement(QueryBuilderBootstrap, null, queryBuilder),
+            ),
         );
     }
 

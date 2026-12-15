@@ -26,6 +26,7 @@ What the editor stores changes for the rules a user has not completed and, under
 - Under the `parameterized` processor, a group left without rules inside a query wrote `(1 = 1)` into the SQL while the tree left the group out: `a = 1 OR (an empty group)` gave `( a = ? ) or (1 = 1)`, every row, next to a tree that says `a = 1`. Empty groups are left out before any output is formatted, and the neutral `(1 = 1)` no longer appears in what the editor stores.
 - A `<=ndays` or `>=ndays` rule still holding the date of its previous operator stored an empty value in the tree and that date in the SQL parameters. The rule is now incomplete and left out of both.
 - `beginsWith`, `endsWith`, `regex` and `notRegex` with an empty text matched nothing when the tree was evaluated and every row with a value in the SQL. Such a rule is now incomplete and left out of both.
+- The editor no longer logs React's "unique key" warning in development builds.
 - An equality with `~` stored before 2.0 on a field with `values` reopens as the "List of values" select left on "------" that it was, and is left out at the next save.
 
 ## [1.2.0] - 2026-12-15
