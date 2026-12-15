@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - `in` and `notIn` on a field that declares `values` use a multiselect of those values instead of a textarea, so a list is picked rather than typed as ids. The editor runs with `listsAsArrays`: the picked values are stored as an array, whatever the processor, and a value holding a comma (a title, for instance) stays whole where a comma-separated string would split it. Fields without `values` keep the textarea and the comma-separated list, and `between` and `notBetween` keep their comma-separated pair. A list saved before as a comma-separated string on a field with `values` reopens in the multiselect and is stored as an array at the next save. An application that reads the stored value has to accept an array for `in` and `notIn` on a field with `values`.
 - A stored `in` or `notIn` value the field's `values` no longer lists (a hidden row, a label missing in the admin's locale) is offered as an extra option labelled with the raw value, in the `in` and `notIn` lists only, so the multiselect keeps it and the next save does not drop it.
+- `symfony/stimulus-bundle` is allowed in its 3.x line next to 2.31 and later (`^2.31 || ^3.0`). A new Symfony 7.4 application installs it in 3.x, where the bundle could not be required without holding it back to 2.x. The form theme only calls `stimulus_controller` and `stimulus_target`, which 3.x still provides.
 
 ## [1.1.1] - 2026-09-24
 
