@@ -646,6 +646,7 @@ $validator->assertValid($segment->getConditions());
 | `parameterized`: `lower(field) regexp lower(?)` with the pattern as typed          | Rebuilt as `lower(field) regexp ?` at the next save, the pattern in lower case apart from its escape sequences |
 | `native`: an `in`/`notIn` list as `"a,b"`, the bounds of `between` as `"1,5"`     | Reopens as before, stored as `["a", "b"]` and `["1", "5"]` at the next save      |
 | `native`: the value a rule held before its operator became `null` or `notNull`    | Stored as `null` at the next save                                               |
+| `parameterized` and `native`: the numeric bounds of a `between` typed the wrong way round, stored as typed (`5, 1`) | Matches nothing until the query is saved again, then stored in ascending order (`1, 5`), as the JsonLogic tree already read them |
 
 What to do:
 
