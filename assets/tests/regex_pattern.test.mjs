@@ -19,6 +19,9 @@ test('an escape sequence keeps its case', () => {
 
 test('the name of a property and a code point keep their case', () => {
     assert.equal(toLowerCasePattern('\\p{Lu}X'), '\\p{Lu}x');
+    // A property named by one letter, without braces.
+    assert.equal(toLowerCasePattern('^\\pL+$'), '^\\pL+$');
+    assert.equal(toLowerCasePattern('\\PLX\\pNY'), '\\PLx\\pNy');
     assert.equal(toLowerCasePattern('\\P{L}+A'), '\\P{L}+a');
     assert.equal(toLowerCasePattern('\\x{C9}T'), '\\x{C9}t');
 });
@@ -29,6 +32,20 @@ test('the letters that open a group and a verb keep their case, a group name fol
     assert.equal(toLowerCasePattern('(?U)A+(?-i:B)'), '(?U)a+(?-i:b)');
     assert.equal(toLowerCasePattern('(*UTF8)A'), '(*UTF8)a');
     assert.equal(toLowerCasePattern('(A|B)(?:C)'), '(a|b)(?:c)');
+});
+
+test('a brace never closed keeps nothing after it as written', () => {
+    assert.equal(toLowerCasePattern('\\p{ABC'), '\\p{abc');
+    assert.equal(toLowerCasePattern('\\x{ABC'), '\\x{abc');
+});
+
+test('a text made of opening braces is read in a time that follows its length', () => {
+    const started = performance.now();
+
+    toLowerCasePattern('\\p{'.repeat(100000));
+
+    // Ten seconds before the braces were looked for over a bounded length.
+    assert.ok(performance.now() - started < 1000);
 });
 
 test('a value that is not a text is read as one', () => {
