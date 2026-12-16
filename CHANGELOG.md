@@ -30,11 +30,13 @@ What the editor stores changes for the rules a user has not completed and, under
 - `beginsWith`, `endsWith`, `regex` and `notRegex` with an empty text matched nothing when the tree was evaluated and every row with a value in the SQL. Such a rule is now incomplete and left out of both.
 - Under the `parameterized` processor, the pattern of a `regex` or `notRegex` rule was put in lower case by the SQL itself (`regexp lower(?)`), escape sequences included: `\D`, `\S`, `\W`, `\B` and `\P{…}` became `\d`, `\s`, `\w`, `\b` and `\p{…}`, which mean the opposite. `^\D+$` matched the values made of digits only in the SQL, and the values holding none when the tree was evaluated. The fragment is now `lower(field) regexp ?` (`not regexp` for `notRegex`) and the pattern is bound in lower case with its escape sequences as typed.
 - The editor no longer logs React's "unique key" warning in development builds.
+- An equality with `~` stored before 2.0 on a field with `values` reopens as the "List of values" select left on "------" that it was, and is left out at the next save.
 
 ### Security
 
 - The validation of a submitted tree read the keys it knew and refused nothing on the others. An operation written next to the tree of the `parameterized` object (`{"==": [...], "conditionTree": {...}}`, the operation being the one JsonLogic evaluates when it comes first), a `conditionTree` written next to the `rules` of a native group, or a `valueSource` on a native rule went through unchecked, on fields the form does not declare, inside a payload the application takes for validated. The `parameterized` object now holds `conditionTree` and `parameterizedSql` only, a native group `combinator`, `not` and `rules`, a native rule `field`, `operator` and `value`; any other key is a form error. Everything the editor stored, in this version and the earlier ones, has these keys only.
-- An equality with `~` stored before 2.0 on a field with `values` reopens as the "List of values" select left on "------" that it was, and is left out at the next save.
+- The validation let through three kinds of group that state no condition: a field reference used as a condition (`{"!": {"var": "status"}}`, the field read as true or false whatever operators it was given), a bare value or an empty list under `and`, `or` or `!`, and a native group without rules. A `conditionTree` written as a list was accepted too, where a list is refused at the root. All are now form errors: `and` and `or` hold at least one condition, `!` negates one, a native group holds at least one rule at any depth. The editor has never written any of these.
+- The operators of a field with its own `operators` list were checked on the field references that are direct operands of an operation. One written inside a list (`{"==": [[{"var": "status"}], "x"]}`) escaped the check, on an operator its field does not offer. The field is now found at any depth among the operands.
 
 ## [1.2.0] - 2026-12-15
 

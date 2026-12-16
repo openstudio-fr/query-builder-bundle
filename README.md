@@ -586,11 +586,12 @@ On top of that, the type checks every submitted tree against the options you dec
 
 - a `{"var": "..."}` names a field absent from the `fields` option, or is not a string;
 - an operation key is not one the declared operators can produce — those of the `operators` option, or of a field's own `operators` list;
-- an operation is applied to a field whose operators do not produce it: the field's own list when it has one, the `operators` option otherwise, so a list declared on one field opens nothing to another;
+- an operation is applied to a field whose operators do not produce it: the field's own list when it has one, the `operators` option otherwise, so a list declared on one field opens nothing to another. The field is found wherever it sits among the operands, inside a list included;
+- an `and` or an `or` is not a list of conditions, or holds none, or a `!` does not negate one condition: a field reference there is the field read as true or false whatever its operators, a bare value or an empty group is always true or always false;
 - a field reference carries anything besides its `var` key, which would smuggle an unchecked operation past the walk;
-- the object of the `parameterized` processor carries a key besides `conditionTree` and `parameterizedSql`: an operation written next to the tree is the one JsonLogic evaluates when it comes first, and nothing would have checked it.
+- the object of the `parameterized` processor carries a key besides `conditionTree` and `parameterizedSql`: an operation written next to the tree is the one JsonLogic evaluates when it comes first, and nothing would have checked it. Its `conditionTree` is an object, as at the root: a list is a value to JsonLogic, and true when it is not empty.
 
-A tree from the `native` processor is checked rule by rule instead, and refused when a group's `combinator` is not `and` or `or`, its `not` is not a boolean, its `rules` is not a list, or a rule's `field` is not a declared name or its `operator` not one of the operators declared for that field — its own list, or the `operators` option (`valuesList` counting as the `=` it is stored as). A group holds `combinator`, `not` and `rules`, a rule `field`, `operator` and `value`, and any other key is refused: a `conditionTree` next to the rules would be a tree nothing walked, and react-querybuilder reads the value of a rule carrying `"valueSource": "field"` as the name of another field.
+A tree from the `native` processor is checked rule by rule instead, and refused when a group's `combinator` is not `and` or `or`, its `not` is not a boolean, its `rules` is not a list, or a rule's `field` is not a declared name or its `operator` not one of the operators declared for that field — its own list, or the `operators` option (`valuesList` counting as the `=` it is stored as). A group holds at least one rule, at any depth: the editor leaves an empty group out, and compiled as it stands it is an empty clause or one that is always true. A group holds `combinator`, `not` and `rules`, a rule `field`, `operator` and `value`, and any other key is refused: a `conditionTree` next to the rules would be a tree nothing walked, and react-querybuilder reads the value of a rule carrying `"valueSource": "field"` as the name of another field.
 
 The shape itself is not held to the `processor` option. A form reopened on a value saved under another processor submits that value as it is until the query is edited, and the three shapes are checked the same way.
 
@@ -611,7 +612,7 @@ $builder->add('conditions', QueryBuilderType::class, [
 
 What to know before you do:
 
-- The option only turns off the check against your `fields` and `operators`. The payload is still refused unless it is a query object, so the field data stays an array or `null`.
+- The option turns off everything the type checks inside the tree: the fields, the operators, the keys of each shape and the groups without a condition. The payload is still refused unless it is a query object, so the field data stays an array or `null`.
 - A tree stored **before** a field was renamed or removed from `fields` is refused on the next submit, instead of being silently re-saved against a field that no longer exists.
 - The check covers field names and operations, not values. A value is still whatever the user typed.
 - Trees written by an earlier version of this bundle may hold a raw operator key on a date field (`{"=": ...}`, `{"null": ...}`, `{"between": ...}`) instead of valid JsonLogic. The editor now emits `==`, `== null` and a three-argument `<=` for those, and such a legacy tree is refused: reopening the query in the editor and saving it again rewrites it.
@@ -654,7 +655,7 @@ What to do:
 2. If a query must not lose a condition unnoticed, look for the stored values of the first four rows before upgrading. An `in` with an empty list matched nothing; once the query is saved again the rule is gone, and under `and` the query matches more.
 3. If your application writes its own `LIKE` from the JsonLogic tree or the native tree, escape `%` and `_` in the parameters it binds: both trees hold the text as typed, and `50%` means the three characters.
 4. Update the JavaScript dependencies to the versions of [assets/package.json](assets/package.json): React Query Builder 8.29.2 and React 19.3.1.
-5. If your application submits payloads of its own to the field, hold them to the keys the editor writes: `conditionTree` and `parameterizedSql` for the `parameterized` object, `combinator`, `not` and `rules` for a native group, `field`, `operator` and `value` for a native rule. Any other key is now a form error, see [The submitted tree is validated](#the-submitted-tree-is-validated). What the editor stored, in any version, has these keys only.
+5. If your application submits payloads of its own to the field, hold them to the keys the editor writes: `conditionTree` and `parameterizedSql` for the `parameterized` object, `combinator`, `not` and `rules` for a native group, `field`, `operator` and `value` for a native rule. Any other key is now a form error, and so is a group without a condition, see [The submitted tree is validated](#the-submitted-tree-is-validated). What the editor stored, in any version, has these keys only.
 
 ## Development
 
