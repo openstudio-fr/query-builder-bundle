@@ -72,8 +72,17 @@ const leavesOf = (value) => {
     }
     return value && 'object' === typeof value && !('var' in value) ? Object.values(value).flatMap(leavesOf) : [value];
 };
-const isField = (leaf) => null !== leaf && 'object' === typeof leaf;
+const isField = (leaf) => null !== leaf && 'object' === typeof leaf && !Array.isArray(leaf);
 const fieldNames = fields.map((field) => field.name);
+const numberFieldNames = fields.filter((field) => 'number' === field.type).map((field) => field.name);
+
+// The pattern the tree holds for a 'regex' rule, without the delimiters and the flags the
+// controller adds. Anything else than one well-formed '/…/iu' is a pattern preg_match cannot
+// compile: a bare pattern, or one ending at a slash of its own.
+const undelimited = (pattern) => {
+    assert.match(pattern, /^\/(?:\\.|[^\\/])*\/iu$/s);
+    return pattern.slice(1, -3).replaceAll('\\/', '/');
+};
 
 const readNativeRule = (rule) => ({ field: rule.field, values: asTexts([rule.value].flat()) });
 const readJsonLogicRule = (node, operator) => {
@@ -81,15 +90,119 @@ const readJsonLogicRule = (node, operator) => {
     const values = asTexts(leaves.filter((leaf) => !isField(leaf)));
     return {
         field: leaves.find(isField)?.var,
-        values: regexOperators.includes(operator)
-            ? values.map((pattern) => pattern.replace(/^\/(.*)\/iu$/s, '$1').replaceAll('\\/', '/'))
-            : values,
+        values: regexOperators.includes(operator) ? values.map(undelimited) : values,
     };
 };
 const readSqlRule = ({ fragment, params }) => ({
     field: fragment.match(/\w+/g).find((word) => fieldNames.includes(word)),
     values: asTexts(params),
 });
+// The operator each output states, in the names of the native tree. The tree is read the way
+// the README describes it: a negation wraps 'in', 'contains' and 'between', 'contains' puts the
+// field second, 'between' is a '<=' on three operands, 'is empty' an equality with null and, on
+// a number field, the field among null and 0.
+const negations = { in: 'notIn', contains: 'doesNotContain', between: 'notBetween' };
+const isNullAndZero = (list) => Array.isArray(list) && 2 === list.length && list.includes(null) && list.includes(0);
+const operatorInTree = (node) => {
+    const [operation] = Object.keys(node);
+    const operands = node[operation];
+    if ('!' === operation) {
+        return negations[operatorInTree(operands)];
+    }
+    if ('in' === operation) {
+        if (!isField(operands[0])) {
+            return 'contains';
+        }
+        return isNullAndZero(operands[1]) ? 'null' : 'in';
+    }
+    if ('<=' === operation && 3 === operands.length) {
+        return 'between';
+    }
+    if (['==', '!='].includes(operation) && null === operands[1]) {
+        return '==' === operation ? 'null' : 'notNull';
+    }
+    return { '==': '=', startsWith: 'beginsWith' }[operation] ?? operation;
+};
+
+// What the SQL writes between the field and its first parameter, or the end of the rule.
+const sqlOperators = {
+    '=': '=', '!=': '!=', '<': '<', '>': '>', '<=': '<=', '>=': '>=',
+    contains: 'like', beginsWith: 'like', endsWith: 'like', doesNotContain: 'not like',
+    in: 'in', notIn: 'not in', between: 'between', notBetween: 'not between',
+    regex: 'regexp', notRegex: 'not regexp', '<=ndays': '<=', '>=ndays': '>=',
+    null: 'is null', notNull: 'is not null',
+};
+const operatorInSql = ({ fragment }, field) => {
+    const rule = fragment.replace(`lower(${field})`, field).replace(`datediff( curdate(), ${field} )`, field);
+    return new RegExp(`^${field} (.*?)(?: \\(?\\?| ?\\))`).exec(rule)?.[1];
+};
+const writtenOperatorInSql = (rule) => {
+    // 'is empty' also covers 0 on a number field, 'is not empty' is its complement.
+    if (valuelessOperators.includes(rule.operator) && numberFieldNames.includes(rule.field)) {
+        return 'null' === rule.operator ? `is null or ${rule.field} =` : `is not null and ${rule.field} <>`;
+    }
+    return sqlOperators[rule.operator];
+};
+
+// The groups of each output without their rules: the combinator, the negation, and what the
+// group holds in order, 'rule' or another group.
+const nativeGroups = (group) => ({
+    combinator: group.combinator,
+    not: true === group.not,
+    holds: group.rules.map((item) => (Array.isArray(item.rules) ? nativeGroups(item) : 'rule')),
+});
+const isGroupNode = (node) => ['and', 'or'].includes(Object.keys(node)[0]);
+const jsonLogicGroups = (node, not = false) => {
+    const [operation] = Object.keys(node);
+    if ('!' === operation) {
+        return jsonLogicGroups(node['!'], true);
+    }
+    return {
+        combinator: operation,
+        not,
+        holds: node[operation].map((item) => (isGroupNode(item) || ('!' in item && isGroupNode(item['!'])) ? jsonLogicGroups(item) : 'rule')),
+    };
+};
+// A rule is "( ... )", a group "(...)" or "NOT (...)", joined by " and " or " or ". A group
+// holding one rule shows no combinator in the SQL.
+const sqlGroups = (sql) => {
+    let position = 0;
+    const readGroup = (not) => {
+        const holds = [];
+        let combinator = null;
+        position += 1;
+        while (')' !== sql[position]) {
+            assert.ok(position < sql.length, `the SQL does not close its groups: ${sql}`);
+            if (sql.startsWith('NOT ', position)) {
+                position += 4;
+                holds.push(readGroup(true));
+            } else if (sql.startsWith('( ', position)) {
+                let depth = 0;
+                do {
+                    depth += { '(': 1, ')': -1 }[sql[position]] ?? 0;
+                    position += 1;
+                } while (depth > 0);
+                holds.push('rule');
+            } else {
+                holds.push(readGroup(false));
+            }
+            const joiner = /^ (and|or) /.exec(sql.slice(position));
+            if (joiner) {
+                [, combinator] = joiner;
+                position += joiner[0].length;
+            }
+        }
+        position += 1;
+        return { combinator, not, holds };
+    };
+    return readGroup(false);
+};
+const withoutLoneCombinators = (group) => ({
+    ...group,
+    combinator: group.holds.length > 1 ? group.combinator : null,
+    holds: group.holds.map((item) => ('rule' === item ? item : withoutLoneCombinators(item))),
+});
+
 const writtenInSql = (rule) => {
     if (likeOperators.includes(rule.operator)) {
         return [toLikePattern(rule.operator, rule.value)];
@@ -119,13 +232,28 @@ test('the tree, the SQL and the native tree carry the same rules', () => {
         assert.equal(inSql.length, stored.length, `${name}: SQL`);
         assert.deepEqual(out.parameterized.conditionTree ?? {}, out.jsonLogic, `${name}: wrapped tree`);
 
-        // As many rules is not the same rules: each one is read field by field, value by value.
+        if (!stored.length) {
+            continue;
+        }
+
+        // The same groups, in the same order, under the same combinators.
+        assert.deepEqual(jsonLogicGroups(out.jsonLogic), nativeGroups(out.native), `${name}: groups of the tree`);
+        assert.deepEqual(
+            sqlGroups(out.parameterized.parameterizedSql.sql),
+            withoutLoneCombinators(nativeGroups(out.native)),
+            `${name}: groups of the SQL`,
+        );
+
+        // As many rules is not the same rules: each one is read field by field, operator by
+        // operator, value by value.
         stored.forEach((rule, index) => {
             const tree = readJsonLogicRule(inTree[index], rule.operator);
             const sql = readSqlRule(inSql[index]);
 
             assert.equal(tree.field, rule.field, `${name}, rule ${index}: field in the tree`);
             assert.equal(sql.field, rule.field, `${name}, rule ${index}: field in the SQL`);
+            assert.equal(operatorInTree(inTree[index]), rule.operator, `${name}, rule ${index}: operator in the tree`);
+            assert.equal(operatorInSql(inSql[index], rule.field), writtenOperatorInSql(rule), `${name}, rule ${index}: operator in the SQL`);
             // "is empty" compares the field with nothing the user typed.
             if (valuelessOperators.includes(rule.operator)) {
                 return;
@@ -213,6 +341,8 @@ test('a pattern is bound in lower case in the SQL, its escape sequences aside, a
     assert.deepEqual(out.jsonLogic, { and: [{ regex: [{ var: 't' }, '/^\\D+ABC$/iu'] }] });
     assert.deepEqual(out.native.rules, [{ field: 't', operator: 'regex', value: '^\\D+ABC$' }]);
     assert.deepEqual(measured.notRegex.out.parameterized.parameterizedSql, { sql: '(( lower(t) not regexp ? ))', params: ['^x'] });
+    // A slash of the pattern is escaped inside the delimiters the tree adds.
+    assert.deepEqual(measured.regex.out.jsonLogic, { and: [{ regex: [{ var: 't' }, '/a\\/b/iu'] }] });
 });
 
 test('the four LIKE operators share one form', () => {
