@@ -115,6 +115,15 @@ test('a wildcard typed in a text is escaped in the LIKE, and left as typed in th
     assert.deepEqual(out.native.rules, [{ field: 't', operator: 'contains', value: '50%_!' }]);
 });
 
+test('a pattern is bound in lower case in the SQL, its escape sequences aside, and left as typed in the trees', () => {
+    const { out } = measured['regex, capitals and an escape sequence'];
+
+    assert.deepEqual(out.parameterized.parameterizedSql, { sql: '(( lower(t) regexp ? ))', params: ['^\\D+abc$'] });
+    assert.deepEqual(out.jsonLogic, { and: [{ regex: [{ var: 't' }, '/^\\D+ABC$/iu'] }] });
+    assert.deepEqual(out.native.rules, [{ field: 't', operator: 'regex', value: '^\\D+ABC$' }]);
+    assert.deepEqual(measured.notRegex.out.parameterized.parameterizedSql, { sql: '(( lower(t) not regexp ? ))', params: ['^x'] });
+});
+
 test('the four LIKE operators share one form', () => {
     const sqlOf = (name) => measured[name].out.parameterized.parameterizedSql;
 

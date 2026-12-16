@@ -24,6 +24,7 @@ import { QueryBuilderBootstrap } from "@react-querybuilder/bootstrap";
 import { parseJsonLogic } from "react-querybuilder/parseJsonLogic";
 import { likeEscapeCharacter, likeOperators, toLikePattern } from "./like_pattern.js";
 import { listOperators, toValuesArray, unlistedListValues } from "./list_values.js";
+import { toLowerCasePattern } from "./regex_pattern.js";
 import { toStoredQuery, toValidationMap } from "./stored_query.js";
 import("react-querybuilder/dist/query-builder.css");
 
@@ -778,20 +779,21 @@ export default class extends Controller {
                     params: [rule.value]
                 }
             }
-            // Handle 'regex' operator
+            // Handle 'regex' operator. The tree matches without regard to case ('/typed/iu'): here
+            // the field is compared in lower case with a pattern in lower case. The pattern is
+            // lowered before it is bound (see regex_pattern.js), not by a lower(?) in the SQL,
+            // which lowers its escape sequences too and turns '\D' into '\d'.
             if ('regex' === rule.operator) {
-                // Create a case-insensitive regex
                 return {
-                    sql: '( lower('+rule.field+') regexp lower(?) )',
-                    params: [rule.value]
+                    sql: '( lower('+rule.field+') regexp ? )',
+                    params: [toLowerCasePattern(rule.value)]
                 };
             }
-            // Handle 'notRegex' operator
+            // Handle 'notRegex' operator, the same way.
             if ('notRegex' === rule.operator) {
-                // Create a case-insensitive regex
                 return {
-                    sql: '( lower('+rule.field+') not regexp lower(?) )',
-                    params: [rule.value]
+                    sql: '( lower('+rule.field+') not regexp ? )',
+                    params: [toLowerCasePattern(rule.value)]
                 };
             }
             // Handle '<=ndays' and '>=ndays' operators. Keyed on the operator alone, like the

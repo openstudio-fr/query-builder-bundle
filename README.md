@@ -246,7 +246,7 @@ Each operator label in the UI also shows its technical name in parentheses. Beha
 - On a `Number` field, `null` ("is empty") matches both `NULL` and `0`, in the `jsonLogic` and `parameterized` processors: the tree holds an inclusion in `[null, 0]`, and the SQL fragment is `field is null or field = 0`. `notNull` ("is not empty") is its exact complement — `field is not null and field <> 0` — so a `0` never satisfies both. The native tree carries the operator as picked (`null`, `notNull`) and leaves that choice to the application.
 - On a field with `values`, the extra "List of values" operator outputs a plain equality. Reopening the query gives the rule that operator back, and its select, as long as the stored value is still one of the field's declared values — otherwise it comes back as a plain `=`. A select left on "------" is an unfinished rule and is not stored.
 - `regex` and `notRegex` are stored as a delimited pattern (`/typed/iu`, case-insensitive and Unicode), in the `jsonLogic` and `parameterized` processors, because the tree is evaluated as JsonLogic; the native tree is not, and holds the pattern as typed. A slash in the pattern is fine: it is escaped in the stored form, so `^\d+/\d+$` stays one compilable pattern instead of ending at its own slash. Reopening the query undoes all of it, so the editor shows the pattern as it was typed; a value that already reads as one well-formed `/pattern/flags` is taken as delimited by hand and kept as-is, in both directions.
-- The SQL fragments generated for `regex`, `notRegex` and the `ndays` operators use MySQL/MariaDB functions (`regexp`, `datediff`, `curdate`). The pattern is bound without its delimiters there, as `REGEXP` expects.
+- The SQL fragments generated for `regex`, `notRegex` and the `ndays` operators use MySQL/MariaDB functions (`regexp`, `datediff`, `curdate`). The pattern is bound without its delimiters there, as `REGEXP` expects. The fragment is `lower(field) regexp ?` (`not regexp` for `notRegex`), and the pattern is bound in lower case so that it matches without regard to case, like the tree: its letters are lowered, its escape sequences are not, so `^\D+ABC$` is bound as `^\D+abc$`.
 
 ### Operators
 
@@ -640,6 +640,7 @@ $validator->assertValid($segment->getConditions());
 | A `contains`, `beginsWith`, `endsWith` or `regex` rule, or its negation, with an empty text | Reopens as the unfinished rule it was, and is left out at the next save |
 | `parameterized`: a SQL holding `(1 = 1)` for an empty list or an empty group      | Rebuilt without it at the next save                                             |
 | `parameterized`: `like ?` with the typed text between its `%`                     | Rebuilt as `like ? escape '!'` at the next save, the `%`, `_` and `!` of the text prefixed with `!` |
+| `parameterized`: `lower(field) regexp lower(?)` with the pattern as typed          | Rebuilt as `lower(field) regexp ?` at the next save, the pattern in lower case apart from its escape sequences |
 | `native`: an `in`/`notIn` list as `"a,b"`, the bounds of `between` as `"1,5"`     | Reopens as before, stored as `["a", "b"]` and `["1", "5"]` at the next save      |
 | `native`: the value a rule held before its operator became `null` or `notNull`    | Stored as `null` at the next save                                               |
 

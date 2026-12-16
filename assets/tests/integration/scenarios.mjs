@@ -38,6 +38,7 @@ export const completeStates = {
     'null date': group([rule('d', 'null', null)]),
     'regex': group([rule('t', 'regex', 'a/b')]),
     'notRegex': group([rule('t', 'notRegex', '^x')]),
+    'regex, capitals and an escape sequence': group([rule('t', 'regex', '^\\D+ABC$')]),
     'boolean true': group([rule('b', '=', true)]),
     'boolean false': group([rule('b', '=', false)]),
     'number zero': group([rule('n', '=', '0')]),
