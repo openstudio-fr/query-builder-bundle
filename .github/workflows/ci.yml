@@ -29,6 +29,9 @@ jobs:
             - name: PHP-CS-Fixer
               run: vendor/bin/php-cs-fixer fix --dry-run --diff
 
+            - name: PHPUnit
+              run: vendor/bin/phpunit
+
             - uses: actions/setup-node@v4
               with:
                   node-version: '22'

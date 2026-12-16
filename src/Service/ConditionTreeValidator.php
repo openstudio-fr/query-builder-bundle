@@ -23,6 +23,10 @@ use OpenStudio\QueryBuilderBundle\Enum\Operator;
  * one, the "operators" option otherwise. The operations of the whole tree may come from any of
  * those lists, so a per-field operator the option leaves out is not refused; but a field without
  * a list of its own gains nothing from the lists of the others.
+ *
+ * A shape is the keys it is made of and nothing else. The payload is told apart by one key, and
+ * the walk reads the keys it knows: a key next to them is checked by nothing, and reaches the
+ * application inside a payload it takes for validated.
  */
 final readonly class ConditionTreeValidator
 {
@@ -36,6 +40,17 @@ final readonly class ConditionTreeValidator
      * The combinators of a native group. Negation is a flag on the group there, not a combinator.
      */
     private const NATIVE_COMBINATORS = ['and', 'or'];
+
+    /**
+     * The two parts of the wrapper the "parameterized" processor writes.
+     */
+    private const WRAPPER_KEYS = ['conditionTree', 'parameterizedSql'];
+
+    /**
+     * The keys of a native group and of a native rule, as the editor writes them.
+     */
+    private const GROUP_KEYS = ['combinator', 'not', 'rules'];
+    private const RULE_KEYS = ['field', 'operator', 'value'];
 
     /**
      * @var list<string>
@@ -155,6 +170,9 @@ final readonly class ConditionTreeValidator
         // The "parameterized" processor wraps the tree, and the editor also reopens a bare tree
         // saved by the "jsonLogic" processor, so both shapes reach this point.
         if (is_array($data) && array_key_exists('conditionTree', $data)) {
+            // An operation written next to the tree is the one JsonLogic evaluates when it comes
+            // first: {"==": [...], "conditionTree": {...}}.
+            $this->assertNoOtherKey($data, self::WRAPPER_KEYS, 'A condition tree wrapper carries unexpected keys.');
             $this->assertValidNode($data['conditionTree']);
 
             return;
@@ -170,6 +188,10 @@ final readonly class ConditionTreeValidator
      */
     private function assertValidGroup(array $group): void
     {
+        // A "conditionTree" next to the rules would be the tree an application of the
+        // "parameterized" processor evaluates, and it is not walked here.
+        $this->assertNoOtherKey($group, self::GROUP_KEYS, 'A group carries unexpected keys.');
+
         $combinator = $group['combinator'] ?? null;
 
         if (!is_string($combinator) || !in_array($combinator, self::NATIVE_COMBINATORS, true)) {
@@ -212,6 +234,10 @@ final readonly class ConditionTreeValidator
      */
     private function assertValidRule(array $rule): void
     {
+        // react-querybuilder reads more than these three: with "valueSource": "field", the value
+        // of a rule is the name of another field, which nothing here would have checked.
+        $this->assertNoOtherKey($rule, self::RULE_KEYS, 'A rule carries unexpected keys.');
+
         $fieldName = $rule['field'] ?? null;
 
         if (!is_string($fieldName)) {
@@ -232,6 +258,21 @@ final readonly class ConditionTreeValidator
         // has none: another field's list opens nothing to it.
         if (!in_array($operator, $this->fieldOperatorNames[$fieldName] ?? $this->optionOperatorNames, true)) {
             throw new ConditionTreeValidationException('A rule operator is not one of the operators declared for its field.');
+        }
+    }
+
+    /**
+     * @param array<array-key, mixed> $shape
+     * @param list<string>            $keys
+     *
+     * @throws ConditionTreeValidationException
+     */
+    private function assertNoOtherKey(array $shape, array $keys, string $message): void
+    {
+        foreach (array_keys($shape) as $key) {
+            if (!in_array($key, $keys, true)) {
+                throw new ConditionTreeValidationException($message);
+            }
         }
     }
 

@@ -20,6 +20,7 @@ What the editor stores changes for the rules a user has not completed and, under
 ### Added
 
 - An incomplete rule carries a note next to its remove button, "This rule is incomplete" ("Cette règle est incomplète" in French), so the user sees which rules will not be stored. The note goes as soon as the rule is completed.
+- PHPUnit tests cover the validation of a submitted tree (`vendor/bin/phpunit`), and CI runs them.
 - Integration tests run the Stimulus controller under jsdom for the three processors (`npm ci`, then `npm run test:integration`), in a CI job of their own. The root `package.json` only serves them. Neither the tests nor that manifest are part of the archive Composer installs.
 
 ### Fixed
@@ -29,6 +30,10 @@ What the editor stores changes for the rules a user has not completed and, under
 - `beginsWith`, `endsWith`, `regex` and `notRegex` with an empty text matched nothing when the tree was evaluated and every row with a value in the SQL. Such a rule is now incomplete and left out of both.
 - Under the `parameterized` processor, the pattern of a `regex` or `notRegex` rule was put in lower case by the SQL itself (`regexp lower(?)`), escape sequences included: `\D`, `\S`, `\W`, `\B` and `\P{…}` became `\d`, `\s`, `\w`, `\b` and `\p{…}`, which mean the opposite. `^\D+$` matched the values made of digits only in the SQL, and the values holding none when the tree was evaluated. The fragment is now `lower(field) regexp ?` (`not regexp` for `notRegex`) and the pattern is bound in lower case with its escape sequences as typed.
 - The editor no longer logs React's "unique key" warning in development builds.
+
+### Security
+
+- The validation of a submitted tree read the keys it knew and refused nothing on the others. An operation written next to the tree of the `parameterized` object (`{"==": [...], "conditionTree": {...}}`, the operation being the one JsonLogic evaluates when it comes first), a `conditionTree` written next to the `rules` of a native group, or a `valueSource` on a native rule went through unchecked, on fields the form does not declare, inside a payload the application takes for validated. The `parameterized` object now holds `conditionTree` and `parameterizedSql` only, a native group `combinator`, `not` and `rules`, a native rule `field`, `operator` and `value`; any other key is a form error. Everything the editor stored, in this version and the earlier ones, has these keys only.
 - An equality with `~` stored before 2.0 on a field with `values` reopens as the "List of values" select left on "------" that it was, and is left out at the next save.
 
 ## [1.2.0] - 2026-12-15

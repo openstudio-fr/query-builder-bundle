@@ -587,9 +587,12 @@ On top of that, the type checks every submitted tree against the options you dec
 - a `{"var": "..."}` names a field absent from the `fields` option, or is not a string;
 - an operation key is not one the declared operators can produce — those of the `operators` option, or of a field's own `operators` list;
 - an operation is applied to a field whose operators do not produce it: the field's own list when it has one, the `operators` option otherwise, so a list declared on one field opens nothing to another;
-- a field reference carries anything besides its `var` key, which would smuggle an unchecked operation past the walk.
+- a field reference carries anything besides its `var` key, which would smuggle an unchecked operation past the walk;
+- the object of the `parameterized` processor carries a key besides `conditionTree` and `parameterizedSql`: an operation written next to the tree is the one JsonLogic evaluates when it comes first, and nothing would have checked it.
 
-A tree from the `native` processor is checked rule by rule instead, and refused when a group's `combinator` is not `and` or `or`, its `not` is not a boolean, its `rules` is not a list, or a rule's `field` is not a declared name or its `operator` not one of the operators declared for that field — its own list, or the `operators` option (`valuesList` counting as the `=` it is stored as).
+A tree from the `native` processor is checked rule by rule instead, and refused when a group's `combinator` is not `and` or `or`, its `not` is not a boolean, its `rules` is not a list, or a rule's `field` is not a declared name or its `operator` not one of the operators declared for that field — its own list, or the `operators` option (`valuesList` counting as the `=` it is stored as). A group holds `combinator`, `not` and `rules`, a rule `field`, `operator` and `value`, and any other key is refused: a `conditionTree` next to the rules would be a tree nothing walked, and react-querybuilder reads the value of a rule carrying `"valueSource": "field"` as the name of another field.
+
+The shape itself is not held to the `processor` option. A form reopened on a value saved under another processor submits that value as it is until the query is edited, and the three shapes are checked the same way.
 
 A refused tree becomes a regular form error — `The submitted query is invalid.` — and **never reaches your model**: the validation runs in the model transformer, so `$form->getData()` stays `null`. The message shown to the user never echoes the submitted payload back; the precise reason travels in the exception, server side.
 
@@ -626,7 +629,7 @@ $validator = new ConditionTreeValidator(['email', 'total_orders'], Operator::cas
 $validator->assertValid($segment->getConditions());
 ```
 
-`ConditionTreeValidator::assertValid()` accepts the three payload shapes (a JsonLogic tree, the `{conditionTree, parameterizedSql}` object of the `parameterized` processor, or the group of the `native` processor) and throws `ConditionTreeValidationException`. The constructor takes the declared field names, the operators of the option (every case when it is `null`) and, as an optional third argument, the per-field lists as a map of field name to operators: `['total_orders' => [Operator::Equal, Operator::In, Operator::NotIn]]`.
+`ConditionTreeValidator::assertValid()` accepts the three payload shapes (a JsonLogic tree, the `{conditionTree, parameterizedSql}` object of the `parameterized` processor, or the group of the `native` processor), each with its own keys and no other, and throws `ConditionTreeValidationException`. The constructor takes the declared field names, the operators of the option (every case when it is `null`) and, as an optional third argument, the per-field lists as a map of field name to operators: `['total_orders' => [Operator::Equal, Operator::In, Operator::NotIn]]`.
 
 ## Upgrading from 1.x
 
@@ -650,6 +653,7 @@ What to do:
 2. If a query must not lose a condition unnoticed, look for the stored values of the first four rows before upgrading. An `in` with an empty list matched nothing; once the query is saved again the rule is gone, and under `and` the query matches more.
 3. If your application writes its own `LIKE` from the JsonLogic tree or the native tree, escape `%` and `_` in the parameters it binds: both trees hold the text as typed, and `50%` means the three characters.
 4. Update the JavaScript dependencies to the versions of [assets/package.json](assets/package.json): React Query Builder 8.29.2 and React 19.3.1.
+5. If your application submits payloads of its own to the field, hold them to the keys the editor writes: `conditionTree` and `parameterizedSql` for the `parameterized` object, `combinator`, `not` and `rules` for a native group, `field`, `operator` and `value` for a native rule. Any other key is now a form error, see [The submitted tree is validated](#the-submitted-tree-is-validated). What the editor stored, in any version, has these keys only.
 
 ## Development
 
@@ -658,10 +662,11 @@ composer install
 vendor/bin/php-cs-fixer fix --dry-run --diff
 vendor/bin/psalm
 vendor/bin/phpstan analyse
+vendor/bin/phpunit
 node --test assets/tests/*.test.mjs
 ```
 
-CI runs these four checks on every push and pull request. The JavaScript tests above need Node 22 and no dependency.
+CI runs these five checks on every push and pull request. The PHP tests cover the validation of a submitted tree. The JavaScript tests above need Node 22 and no dependency.
 
 A second set of tests runs the Stimulus controller itself, under jsdom, and reads what it writes to the hidden input for each processor:
 

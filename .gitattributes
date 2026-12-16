@@ -2,6 +2,10 @@
 # templates/, assets/controllers/ and assets/package.json, with the README, the changelog and
 # the license.
 
+# The PHP tests and their configuration.
+/tests export-ignore
+/phpunit.xml.dist export-ignore
+
 # The JavaScript tests, and the manifest and lockfile that only serve them.
 /assets/tests export-ignore
 /package.json export-ignore
