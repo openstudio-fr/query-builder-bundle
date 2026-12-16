@@ -107,6 +107,18 @@ test('numeric bounds typed the wrong way round are stored in ascending order', (
     assert.deepEqual(stored([rule('name', 'between', ['b', 'a'])]), [rule('name', 'between', ['b', 'a'])]);
 });
 
+test('bounds change places only when both are numbers and the second is the smaller', () => {
+    const asTyped = (bounds) => assert.deepEqual(stored([rule('name', 'between', bounds)]), [rule('name', 'between', bounds)], bounds.join());
+
+    // The same number written two ways: neither is the smaller.
+    asTyped(['5.0', '5']);
+    // One bound that is not a number, on either side.
+    asTyped(['a', '5']);
+    asTyped(['5', 'a']);
+    // What Number() reads and isNumeric does not: a text, compared as a text.
+    asTyped(['Infinity', '5']);
+});
+
 test('on a date field, both bounds have to be dates', () => {
     const range = rule('created_at', 'between', ['2026-01-01', '2026-02-01']);
 
@@ -140,6 +152,12 @@ test('on a number field, a rule without a value is left out, and 0 is a value', 
     assert.deepEqual(stored([rule('total', '=', 0)]), [rule('total', '=', 0)]);
 });
 
+test('spaces alone are no value where a number, a pick or a number of days is expected', () => {
+    assert.deepEqual(stored([complete, rule('total', '=', '   ')]), [complete]);
+    assert.deepEqual(stored([complete, rule('status', 'valuesList', '  ')]), [complete]);
+    assert.deepEqual(stored([complete, rule('created_at', '<=ndays', '  ')]), [complete]);
+});
+
 test('an empty text and an unchecked box are values', () => {
     const rules = [rule('email', '=', ''), rule('email', '!=', ''), rule('active', '=', false)];
 
@@ -150,6 +168,7 @@ test('an empty pattern is left out', () => {
     for (const operator of ['contains', 'doesNotContain', 'beginsWith', 'endsWith', 'regex', 'notRegex']) {
         assert.deepEqual(stored([complete, rule('email', operator, '')]), [complete], operator);
         assert.deepEqual(stored([complete, rule('email', operator, null)]), [complete], operator);
+        assert.deepEqual(stored([complete, rule('email', operator, undefined)]), [complete], operator);
         assert.deepEqual(stored([rule('email', operator, 'a')]), [rule('email', operator, 'a')], operator);
     }
 });
@@ -178,6 +197,13 @@ test('a nested group keeps its combinator, its negation and its complete rules',
 test('a query with nothing complete is the root group with no rule', () => {
     assert.deepEqual(toStoredQuery(group([rule('status', 'in', []), group([])], 'or'), fields), group([], 'or'));
     assert.deepEqual(toStoredQuery(group([]), fields), group([]));
+});
+
+test('what is not a group with rules yet holds no rule', () => {
+    assert.deepEqual(toStoredQuery(undefined, fields), { rules: [] });
+    assert.deepEqual(toStoredQuery({ combinator: 'or' }, fields), group([], 'or'));
+    assert.deepEqual(toValidationMap(undefined, fields), {});
+    assert.deepEqual(toValidationMap({ combinator: 'or' }, fields), {});
 });
 
 test('the string of an independent combinator is left out', () => {
