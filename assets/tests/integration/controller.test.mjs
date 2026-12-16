@@ -1,10 +1,18 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { consoleMessages, editorState, measure, mount, unmount } from './harness.mjs';
+import { likeOperators, toLikePattern } from '../../controllers/like_pattern.js';
+import { toLowerCasePattern } from '../../controllers/regex_pattern.js';
+import { consoleMessages, editorState, fields, measure, mount, unmount } from './harness.mjs';
 import { completeStates, incompleteStates, storedBefore2 } from './scenarios.mjs';
 
 const processors = ['native', 'jsonLogic', 'parameterized'];
 const measured = {};
+// What each scenario opens on, in the format it is written in.
+const seeded = {
+    ...completeStates,
+    ...incompleteStates,
+    ...Object.fromEntries(Object.entries(storedBefore2).map(([name, scenario]) => [name, scenario.conditions])),
+};
 
 before(async () => {
     for (const [name, conditions] of Object.entries({ ...completeStates, ...incompleteStates })) {
@@ -15,28 +23,79 @@ before(async () => {
     }
 });
 
-// The rules a native tree holds, groups aside.
-const nativeRules = (tree) => (tree.rules ?? [])
-    .reduce((count, item) => count + (Array.isArray(item.rules) ? nativeRules(item) : 1), 0);
+// The rules a native tree holds, in order, groups aside.
+const nativeRuleList = (tree) => (tree.rules ?? [])
+    .flatMap((item) => (Array.isArray(item.rules) ? nativeRuleList(item) : [item]));
+const nativeRules = (tree) => nativeRuleList(tree).length;
 
-// The rules a JsonLogic tree holds: "and" and "or" are groups, "!" negates a group or a rule,
-// anything else is the operation of one rule.
-const jsonLogicRules = (node) => {
+// The rules a JsonLogic tree holds, in order: "and" and "or" are groups, "!" negates a group or
+// a rule, anything else is the operation of one rule.
+const jsonLogicRuleList = (node) => {
     const [operation] = Object.keys(node);
     if (undefined === operation) {
-        return 0;
+        return [];
     }
     if ('and' === operation || 'or' === operation) {
-        return node[operation].reduce((count, item) => count + jsonLogicRules(item), 0);
+        return node[operation].flatMap(jsonLogicRuleList);
     }
     if ('!' === operation && ['and', 'or'].includes(Object.keys(node['!'])[0])) {
-        return jsonLogicRules(node['!']);
+        return jsonLogicRuleList(node['!']);
     }
-    return 1;
+    return [node];
 };
+const jsonLogicRules = (node) => jsonLogicRuleList(node).length;
 
-// The rules a SQL holds: the controller writes each of them as "( ... )", a group as "(...)".
-const sqlRules = (parameterized) => (parameterized.parameterizedSql?.sql.match(/(?<!\w)\( /g) ?? []).length;
+// The rules a SQL holds, in order, each with the parameters it binds: the controller writes a
+// rule as "( ... )" and a group as "(...)".
+const sqlRuleList = ({ parameterizedSql }) => {
+    if (!parameterizedSql) {
+        return [];
+    }
+    const params = [...parameterizedSql.params];
+    return parameterizedSql.sql.split(/(?<!\w)\( /).slice(1).map((fragment) => ({
+        fragment,
+        params: params.splice(0, fragment.split('?').length - 1),
+    }));
+};
+const sqlRules = (parameterized) => sqlRuleList(parameterized).length;
+
+// The field a rule reads and the values it compares it with, as texts, in each output. A value
+// is compared as the user typed it, so what an output adds to it is taken off or added here: the
+// delimiters of a pattern in the tree, the wildcards of a LIKE and the lower case of a pattern
+// in the SQL, both from the modules the controller builds them with.
+const valuelessOperators = ['null', 'notNull'];
+const regexOperators = ['regex', 'notRegex'];
+const asTexts = (values) => values.map(String);
+const leavesOf = (value) => {
+    if (Array.isArray(value)) {
+        return value.flatMap(leavesOf);
+    }
+    return value && 'object' === typeof value && !('var' in value) ? Object.values(value).flatMap(leavesOf) : [value];
+};
+const isField = (leaf) => null !== leaf && 'object' === typeof leaf;
+const fieldNames = fields.map((field) => field.name);
+
+const readNativeRule = (rule) => ({ field: rule.field, values: asTexts([rule.value].flat()) });
+const readJsonLogicRule = (node, operator) => {
+    const leaves = leavesOf(node);
+    const values = asTexts(leaves.filter((leaf) => !isField(leaf)));
+    return {
+        field: leaves.find(isField)?.var,
+        values: regexOperators.includes(operator)
+            ? values.map((pattern) => pattern.replace(/^\/(.*)\/iu$/s, '$1').replaceAll('\\/', '/'))
+            : values,
+    };
+};
+const readSqlRule = ({ fragment, params }) => ({
+    field: fragment.match(/\w+/g).find((word) => fieldNames.includes(word)),
+    values: asTexts(params),
+});
+const writtenInSql = (rule) => {
+    if (likeOperators.includes(rule.operator)) {
+        return [toLikePattern(rule.operator, rule.value)];
+    }
+    return regexOperators.includes(rule.operator) ? [toLowerCasePattern(rule.value)] : readNativeRule(rule).values;
+};
 
 // Every set of three outputs a scenario produced: the first save, then each of them reopened.
 const everyOutput = () => Object.entries(measured).flatMap(([name, scenario]) => [
@@ -52,11 +111,39 @@ test('no SQL carries the neutral clause of an empty query', () => {
 
 test('the tree, the SQL and the native tree carry the same rules', () => {
     for (const [name, out] of everyOutput()) {
-        const stored = nativeRules(out.native);
+        const stored = nativeRuleList(out.native);
+        const inTree = jsonLogicRuleList(out.jsonLogic);
+        const inSql = sqlRuleList(out.parameterized);
 
-        assert.equal(jsonLogicRules(out.jsonLogic), stored, `${name}: JsonLogic`);
-        assert.equal(sqlRules(out.parameterized), stored, `${name}: SQL`);
+        assert.equal(inTree.length, stored.length, `${name}: JsonLogic`);
+        assert.equal(inSql.length, stored.length, `${name}: SQL`);
         assert.deepEqual(out.parameterized.conditionTree ?? {}, out.jsonLogic, `${name}: wrapped tree`);
+
+        // As many rules is not the same rules: each one is read field by field, value by value.
+        stored.forEach((rule, index) => {
+            const tree = readJsonLogicRule(inTree[index], rule.operator);
+            const sql = readSqlRule(inSql[index]);
+
+            assert.equal(tree.field, rule.field, `${name}, rule ${index}: field in the tree`);
+            assert.equal(sql.field, rule.field, `${name}, rule ${index}: field in the SQL`);
+            // "is empty" compares the field with nothing the user typed.
+            if (valuelessOperators.includes(rule.operator)) {
+                return;
+            }
+            assert.deepEqual(tree.values, readNativeRule(rule).values, `${name}, rule ${index}: values in the tree`);
+            assert.deepEqual(sql.values, writtenInSql(rule), `${name}, rule ${index}: values in the SQL`);
+        });
+    }
+});
+
+// The rules a scenario is seeded with, a native tree, a JsonLogic one or the wrapper of one.
+const seededRules = (conditions) => (Array.isArray(conditions.rules)
+    ? nativeRules(conditions)
+    : jsonLogicRules(conditions.conditionTree ?? conditions));
+
+test('the editor opens on every rule of the state it is given', () => {
+    for (const [name, { editor }] of Object.entries(measured)) {
+        assert.equal(editor.length, seededRules(seeded[name]), name);
     }
 });
 
@@ -72,7 +159,11 @@ test('a complete rule is stored and carries no note', () => {
     for (const name of Object.keys(completeStates)) {
         const { editor, out } = measured[name];
 
-        assert.equal(nativeRules(out.native), editor.length, name);
+        // Counted from the scenario: an editor that opened on nothing stores nothing, and
+        // "as many stored as shown" would hold with none of either.
+        assert.ok(nativeRules(completeStates[name]) > 0, name);
+        assert.equal(nativeRules(out.native), nativeRules(completeStates[name]), name);
+        assert.equal(editor.length, nativeRules(completeStates[name]), name);
         assert.deepEqual(editor.filter((shown) => null !== shown.incompleteNote), [], name);
     }
 });
