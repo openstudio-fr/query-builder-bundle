@@ -1,6 +1,6 @@
 {
     "name": "@openstudio/query-builder-bundle",
-    "version": "1.2.0",
+    "version": "2.0.0",
     "keywords": [
         "symfony-ux"
     ],
@@ -16,13 +16,13 @@
         "importmap": {
             "@hotwired/stimulus": "^3.2.2",
 
-            "react-querybuilder": "8.23.1",
-            "@react-querybuilder/core": "8.23.1",
-            "@react-querybuilder/core/parseJsonLogic": "8.23.1",
-            "react-querybuilder/dist/query-builder.css": "8.23.1",
-            "react-querybuilder/parseJsonLogic": "8.23.1",
-            "@react-querybuilder/bootstrap": "8.23.1",
-            "@react-querybuilder/dnd": "8.23.1",
+            "react-querybuilder": "8.29.2",
+            "@react-querybuilder/core": "8.29.2",
+            "@react-querybuilder/core/parseJsonLogic": "8.29.2",
+            "react-querybuilder/dist/query-builder.css": "8.29.2",
+            "react-querybuilder/parseJsonLogic": "8.29.2",
+            "@react-querybuilder/bootstrap": "8.29.2",
+            "@react-querybuilder/dnd": "8.29.2",
 
             "react-dnd": "16.0.1",
             "dnd-core": "16.0.1",
@@ -35,19 +35,19 @@
 
             "redux": "5.0.1",
 
-            "react": "19.2.8",
-            "react-dom/client": "19.2.8",
-            "react-dom": "19.2.8",
-            "react/jsx-runtime": "19.2.8"
+            "react": "19.3.1",
+            "react-dom/client": "19.3.1",
+            "react-dom": "19.3.1",
+            "react/jsx-runtime": "19.3.1"
         }
     },
     "peerDependencies": {
         "@hotwired/stimulus": "^3.2.2",
         "react": "^19.0.0",
         "react-dom": "^19.0.0",
-        "react-querybuilder": "^8.23.1",
-        "@react-querybuilder/bootstrap": "^8.23.1",
-        "@react-querybuilder/dnd": "^8.23.1",
+        "react-querybuilder": "^8.29.2",
+        "@react-querybuilder/bootstrap": "^8.29.2",
+        "@react-querybuilder/dnd": "^8.29.2",
         "react-dnd": "^16.0.1",
         "react-dnd-html5-backend": "^16.0.1",
         "react-dnd-touch-backend": "^16.0.1"

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toValuesArray, unlistedListValues } from '../controllers/unlisted_list_values.js';
+import { toValuesArray, unlistedListValues } from '../controllers/list_values.js';
 
 test('a stored value the field does not list is returned as an extra option', () => {
     const query = {

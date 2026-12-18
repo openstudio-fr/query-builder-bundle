@@ -1,4 +1,4 @@
-const listOperators = ['in', 'notIn'];
+export const listOperators = ['in', 'notIn'];
 
 // The list of an 'in' or 'notIn' rule read as the array a multiselect holds, whatever shape it
 // came in: an array is kept as is, the comma-separated string of a list saved before the

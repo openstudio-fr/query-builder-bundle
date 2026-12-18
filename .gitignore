@@ -6,3 +6,4 @@
 /.php-cs-fixer.cache
 /phpstan.cache/
 /.ddev
+/node_modules/

@@ -4,6 +4,40 @@ All notable changes to this bundle are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-15
+
+What the editor stores changes for the rules a user has not completed and, under the `native` processor, for lists and bounds. Stored values are not migrated on their own, see [Upgrading from 1.x](README.md#upgrading-from-1x).
+
+### Changed
+
+- A rule the user has not completed is no longer stored, whatever the processor. It stays in the editor and is left out of the hidden input, with any group it leaves empty. A rule is incomplete when its operator cannot work with the value it holds: a "List of values" select left on "------", an `in` or `notIn` with no value (or, on a `Date` or `Number` field, with a value that is not a whole date or a decimal number), a `between` or `notBetween` without its two bounds (two whole dates on a `Date` field), a `<=ndays` or `>=ndays` without a number, a `contains`, `doesNotContain`, `beginsWith`, `endsWith`, `regex` or `notRegex` with an empty text, and any other operator with an empty value on a `Date` or `Number` field. `null` and `notNull` need no value, `0` and an unchecked box are values, and an empty text is still stored under `=` and `!=`, since "is equal to" an empty string is a condition. Until now these rules were stored and did not mean the same thing from one output to the next: an emptied `in` was `{"in": [..., []]}` in the tree, which matches nothing, and was missing from the SQL, which then matched every row, and a "List of values" set back to "------" was stored as an equality with `~`. A query with nothing complete in it gives `null`, like an empty editor.
+- Under the `native` processor, an `in` or `notIn` list is always an array, typed in a textarea or picked in a multiselect, and the bounds of `between` and `notBetween` are an array of two values. They were a comma-separated string, except for a multiselect list since 1.2.0. An application that reads the native tree has to accept the arrays, and the strings for as long as trees saved before 2.0 remain. The JsonLogic tree and the SQL already carried a list and bounds value by value: that form does not change, and what does change in the SQL is listed below.
+- Two numeric bounds typed the wrong way round are stored in ascending order under the three processors. The JsonLogic tree already read `between 5 and 1` as 1 to 5, while the SQL parameters and the native tree kept `5, 1`, which matches nothing.
+- Under the `parameterized` processor, `contains`, `doesNotContain`, `beginsWith` and `endsWith` are written `like ? escape '!'` (`not like` for `doesNotContain`), and a `%`, a `_` or a `!` typed by the user is prefixed with `!` in the bound parameter. The text is matched as typed, as it already was when the JsonLogic tree is evaluated: `contains 50%` matched every value holding "50" in the SQL. The clause reads the same on MySQL, MariaDB, PostgreSQL and SQLite.
+- Under the `native` processor, a `null` or `notNull` rule stores `null` as its value. It kept whatever the rule held before its operator changed.
+- React Query Builder is pinned to 8.29.2 (`react-querybuilder`, `@react-querybuilder/core`, `@react-querybuilder/bootstrap` and `@react-querybuilder/dnd`, previously 8.23.1) and React to 19.3.1 (previously 19.2.8). The peer dependencies ask for `^8.29.2`.
+
+### Added
+
+- An incomplete rule carries a note next to its remove button, "This rule is incomplete" ("Cette règle est incomplète" in French), so the user sees which rules will not be stored. The note goes as soon as the rule is completed.
+- PHPUnit tests cover the validation of a submitted tree (`vendor/bin/phpunit`), and CI runs them.
+- Integration tests run the Stimulus controller under jsdom for the three processors (`npm ci`, then `npm run test:integration`), in a CI job of their own. The root `package.json` only serves them. Neither the tests nor that manifest are part of the archive Composer installs.
+
+### Fixed
+
+- Under the `parameterized` processor, a group left without rules inside a query wrote `(1 = 1)` into the SQL while the tree left the group out: `a = 1 OR (an empty group)` gave `( a = ? ) or (1 = 1)`, every row, next to a tree that says `a = 1`. Empty groups are left out before any output is formatted, and the neutral `(1 = 1)` no longer appears in what the editor stores.
+- A `<=ndays` or `>=ndays` rule still holding the date of its previous operator stored an empty value in the tree and that date in the SQL parameters. The rule is now incomplete and left out of both.
+- `beginsWith`, `endsWith`, `regex` and `notRegex` with an empty text matched nothing when the tree was evaluated and every row with a value in the SQL. Such a rule is now incomplete and left out of both.
+- Under the `parameterized` processor, the pattern of a `regex` or `notRegex` rule was put in lower case by the SQL itself (`regexp lower(?)`), escape sequences included: `\D`, `\S`, `\W`, `\B` and `\P{…}` became `\d`, `\s`, `\w`, `\b` and `\p{…}`, which mean the opposite. `^\D+$` matched the values made of digits only in the SQL, and the values holding none when the tree was evaluated. The fragment is now `lower(field) regexp ?` (`not regexp` for `notRegex`) and the pattern is bound in lower case with its escape sequences as typed.
+- The editor no longer logs React's "unique key" warning in development builds.
+- An equality with `~` stored before 2.0 on a field with `values` reopens as the "List of values" select left on "------" that it was, and is left out at the next save.
+
+### Security
+
+- The validation of a submitted tree read the keys it knew and refused nothing on the others. An operation written next to the tree of the `parameterized` object (`{"==": [...], "conditionTree": {...}}`, the operation being the one JsonLogic evaluates when it comes first), a `conditionTree` written next to the `rules` of a native group, or a `valueSource` on a native rule went through unchecked, on fields the form does not declare, inside a payload the application takes for validated. The `parameterized` object now holds `conditionTree` and `parameterizedSql` only, a native group `combinator`, `not` and `rules`, a native rule `field`, `operator` and `value`; any other key is a form error. Everything the editor stored, in this version and the earlier ones, has these keys only.
+- The validation let through three kinds of group that state no condition: a field reference used as a condition (`{"!": {"var": "status"}}`, the field read as true or false whatever operators it was given), a bare value or an empty list under `and`, `or` or `!`, and a native group without rules. A `conditionTree` written as a list was accepted too, where a list is refused at the root. All are now form errors: `and` and `or` hold at least one condition, `!` negates one, a native group holds at least one rule at any depth. The editor has never written any of these.
+- The operators of a field with its own `operators` list were checked on the field references that are direct operands of an operation. One written inside a list (`{"==": [[{"var": "status"}], "x"]}`) escaped the check, on an operator its field does not offer. The field is now found at any depth among the operands.
+
 ## [1.2.0] - 2026-12-15
 
 ### Changed
@@ -53,6 +87,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - `JsonLogicOperations`, registering into a PHP JsonLogic evaluator the seven operations the trees use beyond standard JsonLogic: `startsWith`, `endsWith`, `regex`, `notRegex`, `<=ndays`, `>=ndays` and `notNull`.
 - Requirements: PHP 8.3 or later, Symfony 7.4, AssetMapper, Stimulus and Twig, and Bootstrap CSS on the pages that render the widget. Continuous integration runs PHPStan, Psalm and PHP-CS-Fixer.
 
+[2.0.0]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v2.0.0
 [1.2.0]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v1.2.0
 [1.1.1]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v1.1.1
 [1.1.0]: https://github.com/openstudio-fr/query-builder-bundle/releases/tag/v1.1.0
